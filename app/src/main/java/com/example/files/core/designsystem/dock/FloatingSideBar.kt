@@ -1,0 +1,381 @@
+package com.example.files.core.designsystem.dock
+
+import android.content.res.Configuration
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastCoerceIn
+import androidx.compose.ui.util.fastRoundToInt
+import androidx.compose.ui.util.lerp
+import com.example.files.core.designsystem.FilesIcons
+import com.example.files.core.designsystem.FilesTheme
+import com.example.files.core.designsystem.dock.animation.DampedDragAnimation
+import com.example.files.core.designsystem.dock.animation.InteractiveHighlight
+import com.example.files.core.designsystem.pressScale
+import com.example.files.core.designsystem.rememberHaptics
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
+
+val LocalFloatingSideBarTabScale = staticCompositionLocalOf { { 1f } }
+
+@Composable
+fun ColumnScope.FloatingSideBarItem(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scale = LocalFloatingSideBarTabScale.current
+    Column(
+        modifier
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick
+            )
+            .fillMaxWidth()
+            .weight(1f)
+            .graphicsLayer {
+                val s = scale()
+                scaleX = s
+                scaleY = s
+            },
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content
+    )
+}
+
+@Composable
+fun FloatingSideBar(
+    selectedIndex: Int,
+    onSelected: (index: Int) -> Unit,
+    tabsCount: Int,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+    isBlurEnabled: Boolean = true,
+    showHighlight: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val effectiveBackdrop = backdrop ?: LocalLiquidGlassContentBackdrop.current ?: rememberLayerBackdrop()
+    val colors = FilesTheme.colors
+    val isInLightTheme = !colors.isDark
+    val accentColor = colors.accent
+    val tabsBackdrop = rememberLayerBackdrop()
+    val density = LocalDensity.current
+    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val animationScope = rememberCoroutineScope()
+
+    val blurScale = 0.625f
+    val surfaceOpacity = 0.4f
+    val containerColor = if (isBlurEnabled) {
+        colors.surface.copy(alpha = surfaceOpacity)
+    } else {
+        colors.surface
+    }
+
+    var tabHeightPx by remember { mutableFloatStateOf(0f) }
+    var totalHeightPx by remember { mutableFloatStateOf(0f) }
+
+    val offsetAnimation = remember { Animatable(0f) }
+    val panelOffset by remember(density) {
+        derivedStateOf {
+            if (totalHeightPx == 0f) 0f else {
+                val fraction = (offsetAnimation.value / totalHeightPx).fastCoerceIn(-1f, 1f)
+                with(density) {
+                    4f.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
+                }
+            }
+        }
+    }
+
+    var currentIndex by remember { mutableIntStateOf(selectedIndex) }
+    val highlightAlphaState by animateFloatAsState(targetValue = if (showHighlight) 1f else 0f, label = "highlightAlpha")
+    val currentOnSelected by rememberUpdatedState(onSelected)
+
+    class DampedDragAnimationHolder {
+        var instance: DampedDragAnimation? = null
+    }
+
+    val holder = remember { DampedDragAnimationHolder() }
+
+    val dampedDragAnimation = remember(animationScope, tabsCount, density, isLtr) {
+        DampedDragAnimation(
+            animationScope = animationScope,
+            initialValue = selectedIndex.toFloat(),
+            valueRange = 0f..(tabsCount - 1).toFloat(),
+            visibilityThreshold = 0.001f,
+            initialScale = 1f,
+            pressedScale = 78f / 56f,
+            canDrag = { offset ->
+                val anim = holder.instance ?: return@DampedDragAnimation true
+                if (tabHeightPx == 0f) return@DampedDragAnimation false
+
+                val currentValue = anim.value
+                val indicatorY = currentValue * tabHeightPx
+                val padding = with(density) { 4.dp.toPx() }
+                val globalTouchY = if (isLtr) {
+                    padding + indicatorY + offset.y
+                } else {
+                    totalHeightPx - padding - tabHeightPx - indicatorY + offset.y
+                }
+                globalTouchY in 0f..totalHeightPx
+            },
+            onDragStarted = {},
+            onDragStopped = {
+                val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                currentOnSelected(targetIndex)
+                currentIndex = targetIndex
+                animateToValue(targetIndex.toFloat())
+                animationScope.launch {
+                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
+                }
+            },
+            onDrag = { _, dragAmount ->
+                if (tabHeightPx > 0) {
+                    updateValue(
+                        (targetValue + dragAmount.y / tabHeightPx * if (isLtr) 1f else -1f)
+                            .fastCoerceIn(0f, (tabsCount - 1).toFloat())
+                    )
+                    animationScope.launch {
+                        offsetAnimation.snapTo(offsetAnimation.value + dragAmount.y)
+                    }
+                }
+            }
+        ).also { holder.instance = it }
+    }
+
+    LaunchedEffect(selectedIndex) {
+        currentIndex = selectedIndex
+    }
+
+    LaunchedEffect(dampedDragAnimation) {
+        snapshotFlow { currentIndex }.drop(1).collectLatest { index ->
+            dampedDragAnimation.animateToValue(index.toFloat())
+        }
+    }
+
+    val interactiveHighlight = remember(animationScope, tabHeightPx) {
+        InteractiveHighlight(
+            animationScope = animationScope,
+            position = { size, _ ->
+                Offset(
+                    size.width / 2f,
+                    if (isLtr) (dampedDragAnimation.value + 0.5f) * tabHeightPx + panelOffset
+                    else size.height - (dampedDragAnimation.value + 0.5f) * tabHeightPx + panelOffset
+                )
+            }
+        )
+    }
+
+    Box(
+        modifier = modifier.height(IntrinsicSize.Min),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            Modifier
+                .onGloballyPositioned { coords ->
+                    totalHeightPx = coords.size.height.toFloat()
+                    val contentHeightPx = totalHeightPx - with(density) { 8.dp.toPx() }
+                    tabHeightPx = contentHeightPx / tabsCount
+                }
+                .graphicsLayer { translationY = panelOffset }
+                .drawBackdrop(
+                    backdrop = effectiveBackdrop,
+                    shape = { CircleShape },
+                    effects = {
+                        if (isBlurEnabled) {
+                            vibrancy()
+                            blur(8f.dp.toPx() * blurScale)
+                            lens(24f.dp.toPx(), 24f.dp.toPx(), depthEffect = true, chromaticAberration = true)
+                        }
+                    },
+                    highlight = {
+                        Highlight.Default.copy(alpha = if (isBlurEnabled) 1f else 0f)
+                    },
+                    shadow = { null },
+                    layerBlock = {
+                        if (isBlurEnabled) {
+                            val progress = dampedDragAnimation.pressProgress
+                            val scale = lerp(1f, 1f + 16f.dp.toPx() / size.height, progress)
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    },
+                    onDrawSurface = { drawRect(containerColor) }
+                )
+                .then(if (isBlurEnabled) interactiveHighlight.modifier else Modifier)
+                .width(64.dp)
+                .padding(4.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content
+        )
+
+        CompositionLocalProvider(
+            LocalFloatingSideBarTabScale provides {
+                if (isBlurEnabled) lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
+                else 1f
+            }
+        ) {
+            Column(
+                Modifier
+                    .clearAndSetSemantics {}
+                    .alpha(0f)
+                    .graphicsLayer { translationY = panelOffset }
+                    .layerBackdrop(tabsBackdrop)
+                    .drawBackdrop(
+                        backdrop = effectiveBackdrop,
+                        shape = { CircleShape },
+                        effects = {
+                            if (isBlurEnabled) {
+                                val progress = dampedDragAnimation.pressProgress
+                                vibrancy()
+                                blur(8f.dp.toPx())
+                                lens(24f.dp.toPx() * progress, 24f.dp.toPx() * progress, depthEffect = true, chromaticAberration = true)
+                            }
+                        },
+                        highlight = {
+                            Highlight.Default.copy(alpha = if (isBlurEnabled) dampedDragAnimation.pressProgress else 0f)
+                        },
+                        onDrawSurface = { drawRect(containerColor) }
+                    )
+                    .then(if (isBlurEnabled) interactiveHighlight.modifier else Modifier)
+                    .width(56.dp)
+                    .padding(vertical = 4.dp)
+                    .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                content = content
+            )
+        }
+
+        if (tabHeightPx > 0f) {
+            Box(
+                Modifier
+                    .padding(vertical = 4.dp)
+                    .alpha(highlightAlphaState)
+                    .graphicsLayer {
+                        val contentHeight = totalHeightPx - with(density) { 8.dp.toPx() }
+                        val singleTabHeight = contentHeight / tabsCount
+
+                        val progressOffset = dampedDragAnimation.value * singleTabHeight
+
+                        translationY = if (isLtr) {
+                            progressOffset + panelOffset
+                        } else {
+                            -progressOffset + panelOffset
+                        }
+                    }
+                    .then(if (isBlurEnabled && showHighlight) interactiveHighlight.gestureModifier else Modifier)
+                    .then(if (showHighlight) dampedDragAnimation.modifier else Modifier)
+                    .drawBackdrop(
+                        backdrop = rememberCombinedBackdrop(effectiveBackdrop, tabsBackdrop),
+                        shape = { CircleShape },
+                        effects = {
+                            if (isBlurEnabled) {
+                                val progress = dampedDragAnimation.pressProgress
+                                lens(14f.dp.toPx() * progress, 10f.dp.toPx() * progress, true)
+                            }
+                        },
+                        highlight = {
+                            Highlight.Default.copy(alpha = if (isBlurEnabled) dampedDragAnimation.pressProgress else 0f)
+                        },
+                        shadow = { Shadow(alpha = if (isBlurEnabled) dampedDragAnimation.pressProgress else 0f) },
+                        innerShadow = {
+                            InnerShadow(
+                                radius = 8f.dp * dampedDragAnimation.pressProgress,
+                                alpha = if (isBlurEnabled) dampedDragAnimation.pressProgress else 0f
+                            )
+                        },
+                        layerBlock = {
+                            if (isBlurEnabled) {
+                                val progress = dampedDragAnimation.pressProgress
+                                scaleX = dampedDragAnimation.scaleX
+                                scaleY = dampedDragAnimation.scaleY * (1f + 0.12f * progress)
+                                val velocity = abs(dampedDragAnimation.velocity) / 10f
+                                scaleX *= 1f - (velocity * 0.25f).fastCoerceIn(0f, 0.2f)
+                                scaleY /= 1f - (velocity * 0.75f).fastCoerceIn(0f, 0.2f)
+                            }
+                        },
+                        onDrawSurface = {
+                            val progress = if (isBlurEnabled) dampedDragAnimation.pressProgress else 0f
+                            drawRect(
+                                color = if (isInLightTheme) {
+                                    Color.Black.copy(0.1f)
+                                } else {
+                                    Color.White.copy(0.1f)
+                                },
+                                alpha = 1f - progress
+                            )
+                            drawRect(
+                                Color.Black.copy(alpha = 0.03f * progress)
+                            )
+                        }
+                    )
+                    .width(56.dp)
+                    .height(with(density) { ((totalHeightPx - 8.dp.toPx()) / tabsCount).toDp() })
+            )
+        }
+    }
+}

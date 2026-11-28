@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gorilla Files</string>
+
+    <!-- Navigation & Tabs -->
+    <string name="nav_home">Home</string>
+    <string name="nav_browse">Browse</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_search">Search</string>
+    <string name="cd_search_files">Search files</string>
+    <string name="cd_close_search">Close search</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_exit_selection">Exit selection</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_sort">Sort</string>
+    <string name="cd_switch_grid">Switch to grid view</string>
+    <string name="cd_switch_list">Switch to list view</string>
+    <string name="cd_create_new_folder">Create new folder</string>
+
+    <!-- Onboarding & Permissions -->
+    <string name="onboard_title_1">Your files, fast and private</string>
+    <string name="onboard_body_1">Browse every folder, photo, document, archive, and installed app on your device with zero cloud tracking and zero network access.</string>
+    <string name="onboard_title_2">Built-in viewers and tools</string>
+    <string name="onboard_body_2">View photos, videos, music, PDFs, spreadsheets, archives, and source files directly inside Files, or lock sensitive files in an encrypted Private vault.</string>
+    <string name="onboard_title_3">Permissions setup</string>
+    <string name="onboard_body_3">Grant storage access so Files can manage all folders. Optional permissions unlock live progress notifications, unused-app insights, and APK installing.</string>
+    <string name="perm_all_files_title">All files access</string>
+    <string name="perm_all_files_desc">Required to browse, move, rename, and clean non-media folders on internal storage.</string>
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_notifications_desc">Optional · Shows progress for long file operations and background audio controls.</string>
+    <string name="perm_usage_title">Usage access</string>
+    <string name="perm_usage_desc">Optional · Calculates app/data/cache sizes and detects unused apps (30+ days).</string>
+    <string name="perm_install_title">Install unknown apps</string>
+    <string name="perm_install_desc">Optional · Allows installing and updating downloaded APK packages directly.</string>
+    <string name="perm_granted">Granted</string>
+    <string name="perm_grant">Grant</string>
+    <string name="onboard_next">Next</string>
+    <string name="onboard_get_started">Open Files</string>
+    <string name="onboard_continue_limited">Continue with limited access</string>
+    <string name="limited_access_banner">Limited storage mode · Tap to grant All files access</string>
+
+    <!-- Home -->
+    <string name="home_storage_used_of">of %1$s used</string>
+    <string name="home_legend_photos">Photos</string>
+    <string name="home_legend_videos">Videos</string>
+    <string name="home_legend_audio">Audio</string>
+    <string name="home_legend_docs">Docs</string>
+    <string name="home_legend_apps">Apps</string>
+    <string name="home_legend_other">Other</string>
+    <string name="home_free_up_cta">Free up %1$s</string>
+    <string name="home_categories">Categories</string>
+    <string name="cat_images">Images</string>
+    <string name="cat_videos">Videos</string>
+    <string name="cat_audio">Audio</string>
+    <string name="cat_documents">Documents</string>
+    <string name="cat_downloads">Downloads</string>
+    <string name="cat_apps">Apps</string>
+    <string name="cat_archives">Archives</string>
+    <string name="home_recent">Recent</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_see_less">See less</string>
+    <string name="home_recent_empty_title">No recent files</string>
+    <string name="home_recent_empty_body">Files you open or modify recently will show up here.</string>
+
+    <!-- Browse -->
+    <string name="browse_favorites">Favorites</string>
+    <string name="browse_recycle_bin">Recycle bin</string>
+    <string name="browse_recycle_clears_after">Clears after %1$d days</string>
+    <string name="browse_private_vault">Private vault</string>
+    <string name="browse_vault_locked">Locked</string>
+    <string name="browse_vault_unlocked">Unlocked</string>
+    <string name="browse_root_directory">Root directory</string>
+    <string name="browse_root_ro">/ · Read-only</string>
+    <string name="browse_root_rw">/ · Read-write</string>
+    <string name="browse_internal_storage">Internal storage</string>
+    <string name="browse_grant_volume_access">Tap to grant folder access</string>
+
+    <!-- Settings Sections & Items -->
+    <string name="settings_sec_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_folder_view">Folder view</string>
+    <string name="settings_view_list">List</string>
+    <string name="settings_view_grid">Grid</string>
+    <string name="settings_show_hidden">Show hidden files</string>
+
+    <string name="settings_sec_browsing">Browsing</string>
+    <string name="settings_sort_by">Sort by</string>
+    <string name="settings_sort_name">Name</string>
+    <string name="settings_sort_date">Date modified</string>
+    <string name="settings_sort_size">Size</string>
+    <string name="settings_folders_first">Folders first</string>
+    <string name="settings_show_extensions">Show file extensions</string>
+
+    <string name="settings_sec_recycle_bin">Recycle bin</string>
+    <string name="settings_keep_deleted">Keep deleted files</string>
+    <string name="settings_keep_7">7 days</string>
+    <string name="settings_keep_14">14 days</string>
+    <string name="settings_keep_30">30 days</string>
+    <string name="settings_empty_bin_now">Empty recycle bin now</string>
+    <string name="settings_bin_empty_sub">Recycle bin is empty</string>
+
+    <string name="settings_sec_storage">Storage</string>
+    <string name="settings_free_up_space">Free up space</string>
+    <string name="settings_nothing_to_clean">Nothing to clean up</string>
+    <string name="settings_show_sizes_recent">Show sizes in Recent</string>
+
+    <string name="settings_sec_privacy">Privacy and security</string>
+    <string name="settings_lock_app">Lock app</string>
+    <string name="settings_lock_app_sub">Fingerprint or PIN</string>
+    <string name="settings_hide_preview">Hide preview in recent apps</string>
+
+    <string name="settings_sec_vault">Private vault</string>
+    <string name="settings_vault_method">Unlock method</string>
+    <string name="settings_vault_biometric">Biometric</string>
+    <string name="settings_vault_pin">PIN</string>
+    <string name="settings_vault_autolock">Auto-lock</string>
+    <string name="settings_autolock_immediately">Immediately</string>
+    <string name="settings_autolock_1m">1 minute</string>
+    <string name="settings_autolock_5m">5 minutes</string>
+    <string name="settings_change_pin">Change PIN</string>
+
+    <string name="settings_sec_root">Root</string>
+    <string name="settings_root_access">Root access</string>
+    <string name="settings_root_access_sub">Browse and change protected system files</string>
+    <string name="settings_root_enabled_sub">Enabled · root folder shown in Browse</string>
+    <string name="settings_mount_rw">Mount system read-write</string>
+    <string name="settings_mount_rw_sub">Allow changes to system folders. Can break your device.</string>
+
+    <string name="settings_sec_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_licenses">Open-source licenses</string>
+    <string name="settings_feedback">Send feedback</string>
+
+    <!-- Common Actions & Empty States -->
+    <string name="action_open">Open</string>
+    <string name="action_open_with">Open with</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_cut">Cut</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_paste">Paste</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_delete_forever">Delete forever</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_restore_all">Restore all</string>
+    <string name="action_compress">Compress</string>
+    <string name="action_extract_here">Extract here</string>
+    <string name="action_extract_to">Extract to…</string>
+    <string name="action_share">Share</string>
+    <string name="action_copy_path">Copy path</string>
+    <string name="action_add_bookmark">Add bookmark</string>
+    <string name="action_remove_bookmark">Remove bookmark</string>
+    <string name="action_remove_bookmarks">Remove bookmarks</string>
+    <string name="action_create_shortcut">Create shortcut</string>
+    <string name="action_move_to_vault">Move to vault</string>
+    <string name="action_move_out_of_vault">Move out of vault</string>
+    <string name="action_properties">Properties</string>
+    <string name="action_select_all">Select all</string>
+    <string name="action_deselect_all">Deselect all</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_new_folder">New folder</string>
+    <string name="action_new_file">New file</string>
+    <string name="action_search">Search</string>
+    <string name="action_close_search">Close search</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_save">Save</string>
+    <string name="action_discard">Discard</string>
+    <string name="action_keep_editing">Keep editing</string>
+    <string name="action_done">Done</string>
+
+    <string name="empty_label">Empty</string>
+    <string name="folder_empty_title">This folder is empty</string>
+    <string name="folder_empty_body">Files and folders you add will show up here.</string>
+    <string name="cat_empty_title">Nothing here yet</string>
+    <string name="cat_empty_body">Files of this type will show up here.</string>
+    <string name="fav_empty_title">No favorites yet</string>
+    <string name="fav_empty_body">Add a bookmark from a file or folder menu and it will show up here.</string>
+    <string name="bin_empty_title">Recycle bin is empty</string>
+    <string name="bin_empty_body">Deleted items stay here for %1$d days before they’re removed.</string>
+    <string name="vault_empty_title">Your vault is empty</string>
+    <string name="vault_empty_body">Add sensitive files to keep them locked away.</string>
+    <string name="search_recent_title">Recent searches</string>
+    <string name="search_recent_clear">Clear</string>
+    <string name="search_recent_empty">Your recent searches will show up here.</string>
+    <string name="search_no_results">No results</string>
+    <string name="search_placeholder">Search files and folders</string>
+
+    <plurals name="count_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="count_folders">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+    <plurals name="count_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="count_starred_items">
+        <item quantity="one">%d starred item</item>
+        <item quantity="other">%d starred items</item>
+    </plurals>
+    <plurals name="count_results">
+        <item quantity="one">%d result</item>
+        <item quantity="other">%d results</item>
+    </plurals>
+    <plurals name="count_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+</resources>
