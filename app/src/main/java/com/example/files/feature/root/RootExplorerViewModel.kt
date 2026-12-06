@@ -38,6 +38,7 @@ data class RootExplorerUiState(
     val isCurrentPathWritable: Boolean = false,
     val isRootGranted: Boolean = false,
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val isSearchOpen: Boolean = false,
     val inScreenQuery: String = "",
     val inspectDetails: FileDetails? = null,
@@ -63,6 +64,7 @@ class RootExplorerViewModel @Inject constructor(
     private val currentPathFlow = MutableStateFlow("/")
     private val rawItemsFlow = MutableStateFlow<List<FileItem>>(emptyList())
     private val isLoadingFlow = MutableStateFlow(false)
+    private val isRefreshingFlow = MutableStateFlow(false)
     private val isSearchOpenFlow = MutableStateFlow(false)
     private val inScreenQueryFlow = MutableStateFlow("")
     private val inspectDetailsFlow = MutableStateFlow<FileDetails?>(null)
@@ -74,6 +76,7 @@ class RootExplorerViewModel @Inject constructor(
         val path: String,
         val items: List<FileItem>,
         val loading: Boolean,
+        val refreshing: Boolean,
         val details: FileDetails?
     )
 
@@ -81,9 +84,10 @@ class RootExplorerViewModel @Inject constructor(
         currentPathFlow,
         rawItemsFlow,
         isLoadingFlow,
+        isRefreshingFlow,
         inspectDetailsFlow
-    ) { path, items, loading, details ->
-        RootStatus(path, items, loading, details)
+    ) { path, items, loading, refreshing, details ->
+        RootStatus(path, items, loading, refreshing, details)
     }
 
     private val isCurrentPathWritableFlow = MutableStateFlow(false)
@@ -131,6 +135,7 @@ class RootExplorerViewModel @Inject constructor(
             isCurrentPathWritable = controls.pathWritable,
             isRootGranted = controls.rootAvail,
             isLoading = status.loading,
+            isRefreshing = status.refreshing,
             isSearchOpen = controls.searchOpen,
             inScreenQuery = controls.query,
             inspectDetails = status.details,
@@ -199,7 +204,20 @@ class RootExplorerViewModel @Inject constructor(
     }
 
     fun refresh() {
-        loadDirectory(currentPathFlow.value)
+        val path = currentPathFlow.value
+        if (isRefreshingFlow.value) return
+        viewModelScope.launch(dispatcherProvider.io) {
+            isRefreshingFlow.value = true
+            try {
+                isCurrentPathWritableFlow.value = runCatching { rootRepository.checkMountState(path) }.getOrDefault(false)
+                when (val res = rootRepository.listRootDirectory(path)) {
+                    is AppResult.Success -> rawItemsFlow.value = res.data
+                    is AppResult.Error -> _userMessage.tryEmit(res.message)
+                }
+            } finally {
+                isRefreshingFlow.value = false
+            }
+        }
     }
 
     fun navigateUp() {

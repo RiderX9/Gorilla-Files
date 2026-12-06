@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -77,6 +78,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -269,7 +272,9 @@ fun QueueSheet(
                         .background(colors.track)
                         .clickable(role = Role.Button) {
                             haptics.selectionTick()
-                            controller.clearQueue()
+                            if (queue.size > 1) {
+                                controller.clearQueue()
+                            }
                             dismissSheet()
                         }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -768,19 +773,14 @@ fun SleepTimerSheet(
                     )
                 }
 
-                Slider(
+                CompactM3Slider(
                     value = selectedMinutes,
                     onValueChange = {
                         endOfSong = false
-                        selectedMinutes = it
+                        selectedMinutes = (it / 5f).roundToInt() * 5f
                     },
                     valueRange = 5f..120f,
                     steps = 22,
-                    colors = SliderDefaults.colors(
-                        thumbColor = colors.accent,
-                        activeTrackColor = colors.accent,
-                        inactiveTrackColor = colors.track
-                    ),
                     modifier = Modifier.padding(top = 4.dp)
                 )
 
@@ -847,19 +847,12 @@ fun SleepTimerSheet(
                         )
                     }
                 }
-                Switch(
+                com.example.files.core.designsystem.component.FilesSwitch(
                     checked = endOfSong,
                     onCheckedChange = {
                         haptics.selectionTick()
                         endOfSong = it
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = colors.accent,
-                        uncheckedThumbColor = colors.mute,
-                        uncheckedTrackColor = colors.ink.copy(alpha = 0.15f),
-                        uncheckedBorderColor = Color.Transparent
-                    )
+                    }
                 )
             }
 
@@ -1114,7 +1107,7 @@ fun AudioDevicesSheet(
                         modifier = Modifier.size(20.dp)
                     )
 
-                    Slider(
+                    CompactM3Slider(
                         value = currentVolume.toFloat(),
                         onValueChange = {
                             currentVolume = it.roundToInt()
@@ -1123,11 +1116,6 @@ fun AudioDevicesSheet(
                             }
                         },
                         valueRange = 0f..maxVolume.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = colors.accent,
-                            activeTrackColor = colors.accent,
-                            inactiveTrackColor = colors.surface
-                        ),
                         modifier = Modifier.weight(1f)
                     )
 
@@ -1266,4 +1254,47 @@ fun AudioDevicesSheet(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactM3Slider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    steps: Int = 0
+) {
+    val colors = FilesTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = colors.accent,
+        activeTrackColor = colors.accent,
+        inactiveTrackColor = colors.surface,
+        activeTickColor = colors.accentInk.copy(alpha = 0.6f),
+        inactiveTickColor = colors.mute.copy(alpha = 0.45f)
+    )
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        steps = steps,
+        interactionSource = interactionSource,
+        colors = sliderColors,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                colors = sliderColors,
+                thumbSize = DpSize(4.dp, 34.dp)
+            )
+        },
+        track = { sliderState ->
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                colors = sliderColors,
+                modifier = Modifier.height(12.dp)
+            )
+        },
+        modifier = modifier
+    )
 }

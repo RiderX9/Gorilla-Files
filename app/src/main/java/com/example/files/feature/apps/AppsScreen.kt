@@ -166,6 +166,7 @@ fun AppsScreen(
             TopBarActionIconButton(
                 icon = FilesIcons.Sort,
                 contentDescription = stringResource(R.string.cd_sort),
+                position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                 onClick = { activeSheet = ActiveAppsSheet.SortPicker }
             )
 
@@ -182,6 +183,7 @@ fun AppsScreen(
                         R.string.cd_switch_list
                     }
                 ),
+                position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                 onClick = viewModel::toggleFolderViewMode
             )
 
@@ -189,6 +191,7 @@ fun AppsScreen(
                 TopBarActionIconButton(
                     icon = FilesIcons.MoreVertical,
                     contentDescription = stringResource(R.string.cd_more_options),
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                     onClick = { topMenuExpanded = true }
                 )
                 FilesAnchoredPopupMenu(
@@ -535,7 +538,7 @@ fun AppsScreen(
                     if (uiState.folderViewMode == FolderViewMode.LIST) count else (count + 1) / 2
                 }
             }
-            if (activeScrollItemCount > 0) {
+            if (uiState.showScrollbar && activeScrollItemCount > 0) {
                 val showCacheBanner = uiState.totalCacheBytes > 0L &&
                     uiState.selectedChip != AppFilterChip.APKS
                 val scrollbarTopPadding = 6.dp + 54.dp + 52.dp +

@@ -10,6 +10,10 @@ import com.google.crypto.tink.streamingaead.StreamingAeadConfig
 import com.topjohnwu.superuser.Shell
 import coil3.ImageLoader
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -21,6 +25,8 @@ class FilesApp : Application(), Configuration.Provider {
     @Inject
     lateinit var imageLoader: dagger.Lazy<ImageLoader>
 
+    private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -28,9 +34,6 @@ class FilesApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-
-        // Eagerly initialize Coil singleton ImageLoader with custom fetchers (vault, app icons, pdf/video thumbs)
-        runCatching { imageLoader.get() }
 
         // Configure StAX XML providers for Apache POI on Android
         System.setProperty("javax.xml.stream.XMLInputFactory", "com.fasterxml.aalto.stax.InputFactoryImpl")
@@ -40,9 +43,6 @@ class FilesApp : Application(), Configuration.Provider {
         System.setProperty("org.apache.poi.javax.xml.stream.XMLOutputFactory", "com.fasterxml.aalto.stax.OutputFactoryImpl")
         System.setProperty("org.apache.poi.javax.xml.stream.XMLEventFactory", "com.fasterxml.aalto.stax.EventFactoryImpl")
 
-        // Initialize Google Tink StreamingAead primitives
-        runCatching { StreamingAeadConfig.register() }
-
         // Configure libsu without eagerly requesting root (compatible with KernelSU, Magisk, and APatch)
         Shell.enableVerboseLogging = false
         Shell.setDefaultBuilder(
@@ -51,10 +51,14 @@ class FilesApp : Application(), Configuration.Provider {
                 .setTimeout(15)
         )
 
-        // Schedule background trash auto-purge and incremental search indexer
-        runCatching {
-            TrashPurgeWorker.enqueuePeriodicAndImmediate(this)
-            IndexWorker.enqueuePeriodic(this)
+        // Defer Coil, Tink, and WorkManager setup off the main thread so cold start stays snappy
+        appInitScope.launch {
+            runCatching { imageLoader.get() }
+            runCatching { StreamingAeadConfig.register() }
+            runCatching {
+                TrashPurgeWorker.enqueuePeriodicAndImmediate(this@FilesApp)
+                IndexWorker.enqueuePeriodic(this@FilesApp)
+            }
         }
 
         if (BuildConfig.DEBUG) {

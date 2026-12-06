@@ -1,5 +1,8 @@
 package com.example.files.core.designsystem
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -21,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 import androidx.compose.ui.text.TextStyle
@@ -287,7 +293,34 @@ val LocalFilesTypography = staticCompositionLocalOf {
     filesTypographyFor(BricolageGrotesqueFamily)
 }
 
+fun filesEmphasizedTypographyFor(fontFamily: FontFamily): Typography {
+    val base = filesTypographyFor(fontFamily)
+    return Typography(
+        displayLarge = base.displayLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.4).sp),
+        displayMedium = base.displayMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp),
+        displaySmall = base.displaySmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
+        headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp),
+        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp),
+        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.25).sp),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+        titleSmall = base.titleSmall.copy(fontWeight = FontWeight.Bold),
+        bodyLarge = base.bodyLarge.copy(fontWeight = FontWeight.Bold),
+        bodyMedium = base.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        bodySmall = base.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.Bold),
+        labelMedium = base.labelMedium.copy(fontWeight = FontWeight.Bold),
+        labelSmall = base.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    )
+}
+
+val LocalFilesEmphasizedTypography = staticCompositionLocalOf {
+    filesEmphasizedTypographyFor(BricolageGrotesqueFamily)
+}
+
 object FilesTypography {
+    val emphasized: Typography
+        @Composable @ReadOnlyComposable get() = LocalFilesEmphasizedTypography.current
     val displayLarge: TextStyle
         @Composable @ReadOnlyComposable get() = LocalFilesTypography.current.displayLarge
     val displayMedium: TextStyle
@@ -468,10 +501,24 @@ fun FilesAppTheme(
     val activeTypography = remember(fontStyle) {
         filesTypographyFor(fontFamilyFor(fontStyle))
     }
+    val activeEmphasizedTypography = remember(fontStyle) {
+        filesEmphasizedTypographyFor(fontFamilyFor(fontStyle))
+    }
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            val controller = WindowInsetsControllerCompat(window, view)
+            controller.isAppearanceLightStatusBars = !animatedColors.isDark
+            controller.isAppearanceLightNavigationBars = !animatedColors.isDark
+        }
+    }
 
     CompositionLocalProvider(
         LocalFilesColors provides animatedColors,
-        LocalFilesTypography provides activeTypography
+        LocalFilesTypography provides activeTypography,
+        LocalFilesEmphasizedTypography provides activeEmphasizedTypography,
+        LocalFilesMotionScheme provides FilesMotionScheme
     ) {
         MaterialTheme(
             colorScheme = dynamicScheme,
@@ -494,3 +541,17 @@ fun FilesAppTheme(
 }
 
 val LocalMiniPlayerVisible = staticCompositionLocalOf { false }
+
+val LocalSetSelectionBarVisible = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+val LocalMusicPillExpanded = staticCompositionLocalOf { false }
+
+val LocalCreatePillExpanded = staticCompositionLocalOf { false }
+
+val LocalSetCreatePillExpanded = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

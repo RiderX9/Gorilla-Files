@@ -49,6 +49,7 @@ import com.example.files.core.designsystem.component.FilesPillButton
 import com.example.files.core.designsystem.component.PillButtonStyle
 import com.example.files.core.designsystem.m3Card
 import com.example.files.core.designsystem.pressScale
+import com.example.files.core.designsystem.pressScale
 import com.example.files.domain.model.CleanerCandidate
 import com.example.files.domain.model.CleanerCategory
 
@@ -142,17 +143,24 @@ fun FreeUpSpaceSheet(
                 }
                 if (actionableCandidates.isNotEmpty()) {
                     val allSelected = actionableCandidates.all { it.file.path in selectedPaths }
-                    Text(
-                        text = if (allSelected) "Deselect all" else "Select all",
-                        style = FilesTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = colors.accent,
+                    val pillBg = if (colors.isDark) colors.track else colors.bg
+                    Box(
                         modifier = Modifier
+                            .pressScale(0.94f)
                             .clip(FilesShapes.Pill)
+                            .background(pillBg)
                             .clickable(role = Role.Button) {
                                 if (allSelected) onClearSelection() else onSelectAll()
                             }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (allSelected) "Deselect all" else "Select all",
+                            style = FilesTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.seeAllAccent
+                        )
+                    }
                 }
             }
 

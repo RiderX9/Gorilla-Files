@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -86,6 +87,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -134,6 +136,7 @@ import androidx.media3.common.Player
 import com.example.files.R
 import com.example.files.core.common.FileFormatters
 import com.example.files.core.designsystem.FilesIcons
+import com.example.files.core.designsystem.FilesMotionScheme
 import com.example.files.core.designsystem.FilesShapes
 import com.example.files.core.designsystem.FilesTheme
 import com.example.files.core.designsystem.FilesTypography
@@ -326,30 +329,21 @@ fun AudioPlayerScreen(
         label = "artBreathe"
     )
 
+    val bgTop = androidx.compose.ui.graphics.lerp(colors.bg, colors.accent, 0.10f)
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = backgroundAlpha))
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0.0f to bgTop,
+                    0.45f to colors.bg,
+                    1.0f to colors.bg
+                )
+            )
+            .graphicsLayer { alpha = backgroundAlpha }
             .onSizeChanged { playerHeightPx = it.height }
             .then(dragModifier)
     ) {
-        // 1:1 Palette-driven blurred album-art background with KeepUntilTransitionsFinished crossfade
-        AnimatedContent(
-            targetState = stableAlbumArt,
-            transitionSpec = {
-                (fadeIn(tween(450)) togetherWith
-                    androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
-                    ).apply { targetContentZIndex = 1f }
-            },
-            label = "appleMusicBackground"
-        ) { bgArt ->
-            BlurredArtworkBackground(
-                bitmap = bgArt,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = backgroundAlpha }
-            )
-        }
         val configuration = LocalConfiguration.current
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -378,7 +372,7 @@ fun AudioPlayerScreen(
                             .width(48.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.25f))
+                            .background(colors.mute.copy(alpha = 0.35f))
                             .clickable(role = Role.Button) {
                                 haptics.selectionTick()
                                 onDismiss()
@@ -397,12 +391,14 @@ fun AudioPlayerScreen(
                             label = "landscapeLyricsArtworkTransition"
                         ) { showLyrics ->
                             if (showLyrics) {
+                                val lyricsBoxBg = if (colors.isDark) colors.track else colors.surface
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .fillMaxHeight()
+                                        .aspectRatio(1f)
                                         .clip(RoundedCornerShape(20.dp))
-                                        .background(Color.Black.copy(alpha = 0.40f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                                        .background(lyricsBoxBg)
+                                        .border(1.dp, colors.line.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
                                         .padding(8.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -474,7 +470,7 @@ fun AudioPlayerScreen(
                                 text = currentItem?.name ?: "Unknown Title",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = colors.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1000)
@@ -482,7 +478,7 @@ fun AudioPlayerScreen(
                             Text(
                                 text = currentItem?.parentDisplayName ?: currentItem?.parentPath ?: "Audio File",
                                 fontSize = 13.5.sp,
-                                color = Color.White.copy(alpha = 0.65f),
+                                color = colors.mute,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
@@ -628,7 +624,7 @@ fun AudioPlayerScreen(
                         .width(48.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.25f))
+                        .background(colors.line)
                         .clickable(role = Role.Button) {
                             haptics.selectionTick()
                             onDismiss()
@@ -636,8 +632,6 @@ fun AudioPlayerScreen(
                 )
 
                 // Top Header Row with ExpandMore, "NOW PLAYING" / Queue status, and Close 'X' pill
-                val topBackInteraction = remember { MutableInteractionSource() }
-                val topCloseInteraction = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -645,24 +639,12 @@ fun AudioPlayerScreen(
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .playerPressClickable() {
-                                onDismiss()
-                            }
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ExpandMore,
-                            contentDescription = "Collapse",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    PlayerTopCirclePill(
+                        icon = Icons.Rounded.ExpandMore,
+                        contentDescription = "Collapse",
+                        iconSize = 24.dp,
+                        onClick = onDismiss
+                    )
 
                     Spacer(Modifier.width(12.dp))
 
@@ -672,41 +654,28 @@ fun AudioPlayerScreen(
                     ) {
                         Text(
                             text = "NOW PLAYING",
-                            fontSize = 11.sp,
+                            style = FilesTypography.emphasized.labelSmall,
                             letterSpacing = 1.2.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White.copy(alpha = 0.70f)
+                            color = colors.mute
                         )
                         val queueSize = state.queue.size
                         if (queueSize > 0) {
                             Text(
                                 text = "Song ${state.currentIndex + 1} of $queueSize",
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.50f)
+                                style = FilesTypography.labelSmall,
+                                color = colors.mute.copy(alpha = 0.8f)
                             )
                         }
                     }
 
                     Spacer(Modifier.width(12.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .playerPressClickable() {
-                                onStopAndClose()
-                            }
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = FilesIcons.Close,
-                            contentDescription = "Close",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    PlayerTopCirclePill(
+                        icon = FilesIcons.Close,
+                        contentDescription = "Close",
+                        iconSize = 18.dp,
+                        onClick = onStopAndClose
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -729,13 +698,14 @@ fun AudioPlayerScreen(
                         label = "lyricsArtworkTransition"
                     ) { showLyrics ->
                         if (showLyrics) {
+                            val lyricsBoxBg = if (colors.isDark) colors.track else colors.surface
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(20.dp))
-                                    .background(Color.Black.copy(alpha = 0.40f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                                    .background(lyricsBoxBg)
+                                    .border(1.dp, colors.line.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
                                     .padding(8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -823,17 +793,16 @@ fun AudioPlayerScreen(
                             Column {
                                 Text(
                                     text = title,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    style = FilesTypography.emphasized.titleLarge.copy(fontSize = 20.sp),
+                                    color = colors.ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1000)
                                 )
                                 Text(
                                     text = subtitle,
-                                    fontSize = 14.5.sp,
-                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = FilesTypography.bodyMedium,
+                                    color = colors.mute,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
@@ -1098,22 +1067,74 @@ private fun QualityPill(
     }.joinToString(" · ")
 
     if (segments.isNotBlank()) {
+        val colors = FilesTheme.colors
+        val pillSurface = if (colors.isDark) colors.track else colors.surface
         Box(
             modifier = modifier
                 .pressScale(scale = 0.94f)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.10f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                .padding(horizontal = 9.dp, vertical = 3.dp)
+                .background(pillSurface)
+                .border(1.dp, colors.line.copy(alpha = 0.55f), CircleShape)
+                .padding(horizontal = 10.dp, vertical = 3.dp)
         ) {
             Text(
                 text = segments,
-                fontSize = 9.5.sp,
+                fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Normal,
-                color = Color.White.copy(alpha = 0.70f)
+                fontWeight = FontWeight.SemiBold,
+                color = colors.mute
             )
         }
+    }
+}
+
+@Composable
+private fun PlayerTopCirclePill(
+    icon: ImageVector,
+    contentDescription: String,
+    iconSize: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = FilesTheme.colors
+    val pillSurface = if (colors.isDark) colors.track else colors.surface
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "topPillScale"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 12.dp else 20.dp,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "topPillCorner"
+    )
+    val pillShape = RoundedCornerShape(corner)
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(pillShape)
+            .background(pillSurface)
+            .border(1.dp, colors.line.copy(alpha = 0.55f), pillShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.ink,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }
 
@@ -1134,14 +1155,16 @@ private fun FavoriteGlassButton(
         }
         scale.animateTo(
             targetValue = 1.25f,
-            animationSpec = tween(80, easing = LinearEasing)
+            animationSpec = FilesMotionScheme.fastSpatialSpec()
         )
         scale.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.5f, stiffness = 400f)
+            animationSpec = FilesMotionScheme.defaultSpatialSpec()
         )
     }
 
+    val colors = FilesTheme.colors
+    val pillSurface = if (colors.isDark) colors.track else colors.surface
     Box(
         modifier = modifier
             .size(44.dp)
@@ -1149,14 +1172,14 @@ private fun FavoriteGlassButton(
                 onClick()
             }
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), shape),
+            .background(pillSurface)
+            .border(1.dp, colors.line.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             contentDescription = "Favorite",
-            tint = if (isFavorite) Color(0xFFFF3B30) else Color.White.copy(alpha = 0.85f),
+            tint = if (isFavorite) colors.danger else colors.ink,
             modifier = Modifier
                 .size(22.dp)
                 .graphicsLayer {
@@ -1173,6 +1196,8 @@ private fun MoreOptionsGlassButton(
     shape: RoundedCornerShape = RoundedCornerShape(percent = 50),
     modifier: Modifier = Modifier
 ) {
+    val colors = FilesTheme.colors
+    val pillSurface = if (colors.isDark) colors.track else colors.surface
     Box(
         modifier = modifier
             .size(44.dp)
@@ -1180,14 +1205,14 @@ private fun MoreOptionsGlassButton(
                 onClick()
             }
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), shape),
+            .background(pillSurface)
+            .border(1.dp, colors.line.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.MoreVert,
             contentDescription = "More options",
-            tint = Color.White.copy(alpha = 0.85f),
+            tint = colors.ink,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -1208,6 +1233,7 @@ private fun SeekBar(
     val dur = durationMs.coerceAtLeast(1L).toFloat()
     val displayPositionMs = if (isScrubbing) scrubPositionMs.toLong() else positionMs
 
+    val colors = FilesTheme.colors
     Column(modifier) {
         SquigglySlider(
             value = if (isScrubbing) scrubPositionMs else positionMs.toFloat(),
@@ -1222,7 +1248,7 @@ private fun SeekBar(
             valueRange = 0f..dur,
             colors = SliderDefaults.colors(
                 activeTrackColor = accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                inactiveTrackColor = colors.track,
             ),
             isPlaying = isPlaying,
             modifier = Modifier.fillMaxWidth(),
@@ -1237,14 +1263,14 @@ private fun SeekBar(
             Text(
                 text = FileFormatters.formatDurationMmSs(displayPositionMs),
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
-                color = Color.White.copy(alpha = 0.60f),
+                fontWeight = FontWeight.Medium,
+                color = colors.mute,
             )
             Text(
                 text = FileFormatters.formatDurationMmSs(durationMs),
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
-                color = Color.White.copy(alpha = 0.60f),
+                fontWeight = FontWeight.Medium,
+                color = colors.mute,
             )
         }
     }
@@ -1506,70 +1532,147 @@ private fun MainControlsCard(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val colors = FilesTheme.colors
+    val pillSurface = if (colors.isDark) colors.track else colors.surface
+    val skipBtnBg = if (colors.isDark) colors.surface else colors.track
+    val shape = FilesShapes.StorageCard
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            .background(pillSurface)
+            .border(1.dp, colors.line.copy(alpha = 0.55f), shape)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 20.dp),
+                .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 18.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Shuffle
+            // Shuffle (M3E active squircle container + press morph)
             val shuffleActive = playback.shuffle
+            val shuffleInteraction = remember { MutableInteractionSource() }
+            val shufflePressed by shuffleInteraction.collectIsPressedAsState()
+            val shuffleScale by animateFloatAsState(
+                targetValue = if (shufflePressed) 0.90f else 1f,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "shuffleScale"
+            )
+            val shuffleCorner by animateDpAsState(
+                targetValue = when {
+                    shufflePressed -> 12.dp
+                    shuffleActive -> 14.dp
+                    else -> 22.dp
+                },
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "shuffleCorner"
+            )
+            val shuffleShape = RoundedCornerShape(shuffleCorner)
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .offset(x = 2.dp)
-                    .playerPressClickable() {
-                        onToggleShuffle()
+                    .graphicsLayer {
+                        scaleX = shuffleScale
+                        scaleY = shuffleScale
                     }
-                    .clip(CircleShape),
+                    .clip(shuffleShape)
+                    .background(if (shuffleActive) accent.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable(
+                        interactionSource = shuffleInteraction,
+                        indication = ripple(),
+                        role = Role.Button,
+                        onClick = onToggleShuffle
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
                     contentDescription = "Shuffle",
-                    tint = if (shuffleActive) accent else Color.White.copy(alpha = 0.50f),
-                    modifier = Modifier.size(24.dp)
+                    tint = if (shuffleActive) accent else colors.mute,
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
-            // Previous
+            // Previous (M3E shape-morphing + spring press)
             val canSkipPrevious = playback.currentIndex > 0 || playback.repeatMode == Player.REPEAT_MODE_ALL
+            val prevInteraction = remember { MutableInteractionSource() }
+            val prevPressed by prevInteraction.collectIsPressedAsState()
+            val prevScale by animateFloatAsState(
+                targetValue = if (prevPressed && canSkipPrevious) 0.92f else 1f,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "prevScale"
+            )
+            val prevCorner by animateDpAsState(
+                targetValue = if (prevPressed && canSkipPrevious) 14.dp else 26.dp,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "prevCorner"
+            )
+            val prevShape = RoundedCornerShape(prevCorner)
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .playerPressClickable(enabled = canSkipPrevious) {
-                        onSkipPrevious()
+                    .graphicsLayer {
+                        scaleX = prevScale
+                        scaleY = prevScale
                     }
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                    .clip(prevShape)
+                    .background(skipBtnBg)
+                    .clickable(
+                        interactionSource = prevInteraction,
+                        indication = ripple(),
+                        enabled = canSkipPrevious,
+                        role = Role.Button,
+                        onClick = onSkipPrevious
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Previous",
-                    tint = if (canSkipPrevious) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.30f),
+                    tint = if (canSkipPrevious) colors.ink else colors.mute.copy(alpha = 0.45f),
                     modifier = Modifier.size(28.dp)
                 )
             }
 
-            // Play/Pause Accent Circle (64dp)
+            // Play/Pause Hero (M3E shape-morphing Circle <-> Squircle + spring press)
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val playScale by animateFloatAsState(
+                targetValue = if (playPressed) 0.94f else 1f,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "playScale"
+            )
+            val playCorner by animateDpAsState(
+                targetValue = when {
+                    playPressed -> 14.dp
+                    playback.isPlaying -> 20.dp
+                    else -> 32.dp
+                },
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "playCorner"
+            )
+            val playWidth by animateDpAsState(
+                targetValue = if (playback.isPlaying) 74.dp else 64.dp,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "playWidth"
+            )
+            val playShape = RoundedCornerShape(playCorner)
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .playerPressClickable() {
-                        onTogglePlayPause()
+                    .width(playWidth)
+                    .height(64.dp)
+                    .graphicsLayer {
+                        scaleX = playScale
+                        scaleY = playScale
                     }
-                    .clip(CircleShape)
-                    .background(accent),
+                    .clip(playShape)
+                    .background(accent)
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = ripple(),
+                        role = Role.Button,
+                        onClick = onTogglePlayPause
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1580,45 +1683,89 @@ private fun MainControlsCard(
                 )
             }
 
-            // Next
+            // Next (M3E shape-morphing + spring press)
             val canSkipNext = playback.queue.isEmpty() || playback.currentIndex < playback.queue.lastIndex
+            val nextInteraction = remember { MutableInteractionSource() }
+            val nextPressed by nextInteraction.collectIsPressedAsState()
+            val nextScale by animateFloatAsState(
+                targetValue = if (nextPressed && canSkipNext) 0.92f else 1f,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "nextScale"
+            )
+            val nextCorner by animateDpAsState(
+                targetValue = if (nextPressed && canSkipNext) 14.dp else 26.dp,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "nextCorner"
+            )
+            val nextShape = RoundedCornerShape(nextCorner)
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .playerPressClickable(enabled = canSkipNext) {
-                        onSkipNext()
+                    .graphicsLayer {
+                        scaleX = nextScale
+                        scaleY = nextScale
                     }
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                    .clip(nextShape)
+                    .background(skipBtnBg)
+                    .clickable(
+                        interactionSource = nextInteraction,
+                        indication = ripple(),
+                        enabled = canSkipNext,
+                        role = Role.Button,
+                        onClick = onSkipNext
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next",
-                    tint = if (canSkipNext) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.30f),
+                    tint = if (canSkipNext) colors.ink else colors.mute.copy(alpha = 0.45f),
                     modifier = Modifier.size(28.dp)
                 )
             }
 
-            // Repeat
+            // Repeat (M3E active squircle container + press morph)
             val repeatIcon = if (playback.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
             val repeatActive = playback.repeatMode != Player.REPEAT_MODE_OFF
+            val repeatInteraction = remember { MutableInteractionSource() }
+            val repeatPressed by repeatInteraction.collectIsPressedAsState()
+            val repeatScale by animateFloatAsState(
+                targetValue = if (repeatPressed) 0.90f else 1f,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "repeatScale"
+            )
+            val repeatCorner by animateDpAsState(
+                targetValue = when {
+                    repeatPressed -> 12.dp
+                    repeatActive -> 14.dp
+                    else -> 22.dp
+                },
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "repeatCorner"
+            )
+            val repeatShape = RoundedCornerShape(repeatCorner)
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .offset(x = (-2).dp)
-                    .playerPressClickable() {
-                        onCycleRepeat()
+                    .graphicsLayer {
+                        scaleX = repeatScale
+                        scaleY = repeatScale
                     }
-                    .clip(CircleShape),
+                    .clip(repeatShape)
+                    .background(if (repeatActive) accent.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable(
+                        interactionSource = repeatInteraction,
+                        indication = ripple(),
+                        role = Role.Button,
+                        onClick = onCycleRepeat
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = repeatIcon,
                     contentDescription = "Repeat",
-                    tint = if (repeatActive) accent else Color.White.copy(alpha = 0.50f),
-                    modifier = Modifier.size(24.dp)
+                    tint = if (repeatActive) accent else colors.mute,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -1638,16 +1785,18 @@ private fun BottomActionBar(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val colors = FilesTheme.colors
+    val pillSurface = if (colors.isDark) colors.track else colors.surface
     val haptics = rememberHaptics()
-    val inactiveColor = Color.White.copy(alpha = 0.65f)
+    val inactiveColor = colors.mute
     val barShape = RoundedCornerShape(34.dp)
 
     Box(
         modifier = modifier
             .height(66.dp)
             .clip(barShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), barShape)
+            .background(pillSurface)
+            .border(1.dp, colors.line.copy(alpha = 0.55f), barShape)
     ) {
         Row(
             modifier = Modifier
@@ -1722,13 +1871,22 @@ private fun RowScope.BottomExpandingActionButton(
 ) {
     val weight by animateFloatAsState(
         targetValue = if (isActive) 3.6f else 1f,
-        animationSpec = tween(
-            durationMillis = 350,
-            easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
-        ),
+        animationSpec = FilesMotionScheme.defaultSpatialSpec(),
         label = "segWeight_$label"
     )
-    val buttonShape = RoundedCornerShape(26.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "segPressScale_$label"
+    )
+    val buttonCorner by animateDpAsState(
+        targetValue = if (pressed) 14.dp else 26.dp,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "segCorner_$label"
+    )
+    val buttonShape = RoundedCornerShape(buttonCorner)
     val tint = if (isActive) accentColor else inactiveColor
     val backgroundColor = if (isActive) accentColor.copy(alpha = 0.16f) else Color.Transparent
     val borderColor = if (isActive) accentColor.copy(alpha = 0.40f) else Color.Transparent
@@ -1736,12 +1894,19 @@ private fun RowScope.BottomExpandingActionButton(
         modifier = Modifier
             .weight(weight)
             .fillMaxHeight()
-            .playerPressClickable() {
-                onClick()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
             }
             .clip(buttonShape)
             .background(backgroundColor)
-            .border(1.dp, borderColor, buttonShape),
+            .border(1.dp, borderColor, buttonShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -2048,10 +2213,9 @@ private fun AppleInlineLyrics(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(
+                    com.example.files.core.designsystem.component.FilesLoadingIndicator(
                         color = accentColor,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     )
                     Spacer(Modifier.height(14.dp))
                     Text(

@@ -148,23 +148,27 @@ fun FavoritesScreen(
                     TopBarActionIconButton(
                         icon = FilesIcons.Check,
                         contentDescription = "Select all",
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                         onClick = onSelectAll
                     )
                     TopBarActionIconButton(
                         icon = FilesIcons.Trash,
                         contentDescription = "Remove bookmarks",
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                         onClick = onRemoveSelectedFavorites
                     )
                 } else {
                     TopBarActionIconButton(
                         icon = FilesIcons.Sort,
                         contentDescription = stringResource(R.string.cd_sort),
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                         onClick = { sortSheetOpen = true }
                     )
 
                     TopBarActionIconButton(
                         icon = if (uiState.settings.folderView == FolderViewMode.GRID) FilesIcons.ListRows else FilesIcons.Grid,
                         contentDescription = "Toggle view",
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                         onClick = {
                             val nextMode = if (uiState.settings.folderView == FolderViewMode.GRID) {
                                 FolderViewMode.LIST
@@ -179,6 +183,7 @@ fun FavoritesScreen(
                         TopBarActionIconButton(
                             icon = FilesIcons.MoreVertical,
                             contentDescription = "Menu",
+                            position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                             onClick = { screenMenuOpen = true }
                         )
                         FilesAnchoredPopupMenu(

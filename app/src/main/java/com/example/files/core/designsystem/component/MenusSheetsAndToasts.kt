@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberOverscrollEffect
@@ -86,9 +87,11 @@ fun FilesAnchoredPopupMenu(
     val colors = FilesTheme.colors
     val density = LocalDensity.current
     val marginPx = with(density) { 8.dp.roundToPx() }
+    val anchorGapPx = with(density) { 7.dp.roundToPx() }
     val dockClearancePx = with(density) { 96.dp.roundToPx() }
+    var isOpeningAbove by remember { mutableStateOf(false) }
 
-    val positionProvider = remember(marginPx, dockClearancePx) {
+    val positionProvider = remember(marginPx, anchorGapPx, dockClearancePx) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -98,11 +101,13 @@ fun FilesAnchoredPopupMenu(
             ): IntOffset {
                 val x = (anchorBounds.right - popupContentSize.width)
                     .coerceIn(marginPx, (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx))
-                val below = anchorBounds.bottom + marginPx / 2
-                val y = if (below + popupContentSize.height <= windowSize.height - dockClearancePx) {
+                val below = anchorBounds.bottom + anchorGapPx
+                val fitsBelow = below + popupContentSize.height <= windowSize.height - dockClearancePx
+                isOpeningAbove = !fitsBelow
+                val y = if (fitsBelow) {
                     below
                 } else {
-                    val above = anchorBounds.top - popupContentSize.height - marginPx / 2
+                    val above = anchorBounds.top - popupContentSize.height - anchorGapPx
                     if (above >= marginPx) above
                     else (windowSize.height - dockClearancePx - popupContentSize.height).coerceAtLeast(marginPx)
                 }
@@ -118,11 +123,11 @@ fun FilesAnchoredPopupMenu(
     ) {
         val transition = rememberTransition(expandedState, label = "PopupMenuTransition")
         val scale by transition.animateFloat(
-            transitionSpec = { tween(170, easing = FilesMotion.PrototypeEasing) },
+            transitionSpec = { FilesMotionScheme.fastSpatialSpec() },
             label = "popupScale"
         ) { if (it) 1f else 0.90f }
         val alpha by transition.animateFloat(
-            transitionSpec = { tween(140) },
+            transitionSpec = { FilesMotionScheme.fastEffectsSpec() },
             label = "popupAlpha"
         ) { if (it) 1f else 0f }
 
@@ -131,31 +136,57 @@ fun FilesAnchoredPopupMenu(
 
         Column(
             modifier = modifier
-                .width(232.dp)
+                .width(236.dp)
                 .heightIn(max = 420.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     this.alpha = alpha
-                    transformOrigin = TransformOrigin(1f, 0f)
+                    transformOrigin = TransformOrigin(1f, if (isOpeningAbove) 1f else 0f)
                 }
                 .m3Card(
-                    shape = FilesShapes.PopupMenu,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                     elevation = 10.dp,
                     containerColor = popupBg,
                     borderColor = popupBorder
                 )
                 .verticalScroll(rememberScrollState())
-                .padding(6.dp)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             actions.forEach { action ->
+                val itemBg = if (action.isChecked) {
+                    colors.accent.copy(alpha = 0.16f)
+                } else {
+                    colors.track.copy(alpha = 0.72f)
+                }
+                val itemFg = when {
+                    action.isDestructive -> colors.danger
+                    action.isChecked -> colors.accent
+                    else -> colors.ink
+                }
+                val itemInteraction = remember { MutableInteractionSource() }
+                val itemPressed by itemInteraction.collectIsPressedAsState()
+                val itemScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (itemPressed) 0.96f else 1f,
+                    animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                    label = "popupItemScale"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .pressScale(0.96f)
+                        .heightIn(min = 46.dp)
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                        }
                         .clip(FilesShapes.PopupItem)
-                        .clickable(role = Role.Button) {
+                        .background(itemBg)
+                        .clickable(
+                            interactionSource = itemInteraction,
+                            indication = null,
+                            role = Role.Button
+                        ) {
                             onDismissRequest()
                             action.onClick()
                         }
@@ -165,18 +196,26 @@ fun FilesAnchoredPopupMenu(
                 ) {
                     Text(
                         text = action.label,
-                        style = FilesTypography.bodyLarge,
-                        color = if (action.isDestructive) colors.danger else colors.ink,
+                        style = FilesTypography.emphasized.bodyMedium,
+                        color = itemFg,
                         modifier = Modifier.weight(1f)
                     )
                     if (action.isChecked) {
                         Spacer(Modifier.width(8.dp))
-                        Icon(
-                            imageVector = FilesIcons.Check,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(FilesShapes.Pill)
+                                .background(colors.accent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = FilesIcons.Check,
+                                contentDescription = null,
+                                tint = colors.accentInk,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -233,7 +272,7 @@ fun FilesBottomSheet(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .padding(top = 10.dp, bottom = 12.dp)
-                .width(40.dp)
+                .width(44.dp)
                 .height(4.dp)
                 .clip(FilesShapes.Pill)
                 .background(colors.line)
@@ -680,9 +719,8 @@ fun FilesRefreshSpinnerOverlay(
                 modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center
             ) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.5.dp,
+                FilesLoadingIndicator(
+                    modifier = Modifier.size(22.dp),
                     color = colors.accent
                 )
             }

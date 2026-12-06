@@ -72,9 +72,64 @@ class FilesImageLoaderFactory @Inject constructor(
 
     private companion object {
         const val MEMORY_CACHE_MAX_PERCENT = 0.20
-        const val DISK_CACHE_MAX_BYTES = 64L * 1024L * 1024L
+        const val DISK_CACHE_MAX_BYTES = 128L * 1024L * 1024L
         const val DISK_CACHE_FOLDER = "image_thumbs"
+        const val PERSISTENT_THUMB_FOLDER = "thumb_cache"
         const val MAX_VAULT_MEDIA_THUMB_BYTES = 48L * 1024L * 1024L
+
+        fun cachedThumbFile(context: Context, subDir: String, key: String, ext: String): File {
+            val hash = key.hashCode().toUInt().toString(16) + "_" + key.length
+            return File(File(context.cacheDir, "$PERSISTENT_THUMB_FOLDER/$subDir"), "$hash.$ext")
+        }
+
+        fun sourceFromCachedThumb(
+            file: File,
+            mimeType: String,
+            options: Options
+        ): SourceFetchResult? {
+            if (!file.exists() || file.length() <= 0L) return null
+            return SourceFetchResult(
+                source = ImageSource(file = file.toOkioPath(), fileSystem = options.fileSystem),
+                mimeType = mimeType,
+                dataSource = DataSource.DISK
+            )
+        }
+
+        fun persistThumbAndReturnSource(
+            file: File,
+            bitmap: Bitmap,
+            format: Bitmap.CompressFormat,
+            quality: Int,
+            mimeType: String,
+            options: Options
+        ): FetchResult {
+            val saved = runCatching {
+                file.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.outputStream().use { out ->
+                    bitmap.compress(format, quality, out)
+                }
+                if (tmp.length() > 0L) {
+                    tmp.renameTo(file)
+                } else {
+                    tmp.delete()
+                }
+                file.exists() && file.length() > 0L
+            }.getOrDefault(false)
+            return if (saved) {
+                SourceFetchResult(
+                    source = ImageSource(file = file.toOkioPath(), fileSystem = options.fileSystem),
+                    mimeType = mimeType,
+                    dataSource = DataSource.DISK
+                )
+            } else {
+                ImageFetchResult(
+                    image = bitmap.asImage(),
+                    isSampled = true,
+                    dataSource = DataSource.DISK
+                )
+            }
+        }
     }
 
     private val pdfRenderMutex = Mutex()
@@ -129,6 +184,11 @@ class FilesImageLoaderFactory @Inject constructor(
     ) : Fetcher {
 
         override suspend fun fetch(): FetchResult? = withContext(dispatchers.io) {
+            val targetPx = resolveTargetDimension(options, defaultPx = 384, maxPx = 512)
+            val cacheKey = "${data.packageName}|${data.versionCode}|${data.lastUpdateMs}|$targetPx"
+            val cachedFile = cachedThumbFile(context, "app_icons", cacheKey, "png")
+            sourceFromCachedThumb(cachedFile, "image/png", options)?.let { return@withContext it }
+
             val pm = context.packageManager
             val drawable = runCatching {
                 pm.getApplicationIcon(data.packageName)
@@ -141,12 +201,14 @@ class FilesImageLoaderFactory @Inject constructor(
                 }
             } ?: return@withContext null
 
-            val targetPx = resolveTargetDimension(options, defaultPx = 384, maxPx = 512)
             val bitmap = renderDrawableToBitmap(drawable, targetPx)
-            ImageFetchResult(
-                image = bitmap.asImage(),
-                isSampled = true,
-                dataSource = DataSource.DISK
+            persistThumbAndReturnSource(
+                file = cachedFile,
+                bitmap = bitmap,
+                format = Bitmap.CompressFormat.PNG,
+                quality = 100,
+                mimeType = "image/png",
+                options = options
             )
         }
 
@@ -343,28 +405,42 @@ class FilesImageLoaderFactory @Inject constructor(
             if (data.path.startsWith("content://")) return null
             val apkFile = File(data.path)
             if (!apkFile.exists() || !apkFile.canRead()) return null
+            val targetPx = resolveTargetDimension(options, defaultPx = 384, maxPx = 512)
+            val cacheKey = "${data.path}|${data.lastModifiedMs}|${data.sizeBytes}|$targetPx"
+            val cachedFile = cachedThumbFile(context, "apk_icons", cacheKey, "png")
+            sourceFromCachedThumb(cachedFile, "image/png", options)?.let { return it }
+
             val drawable = loadArchiveApkDrawable(context.packageManager, apkFile.absolutePath)
                 ?: return null
-            val targetPx = resolveTargetDimension(options, defaultPx = 384, maxPx = 512)
             val bitmap = renderDrawableToBitmap(drawable, targetPx)
-            return ImageFetchResult(
-                image = bitmap.asImage(),
-                isSampled = true,
-                dataSource = DataSource.DISK
+            return persistThumbAndReturnSource(
+                file = cachedFile,
+                bitmap = bitmap,
+                format = Bitmap.CompressFormat.PNG,
+                quality = 100,
+                mimeType = "image/png",
+                options = options
             )
         }
 
         private suspend fun fetchPdfFirstPage(): FetchResult? {
-            val pfd = openReadOnlyDescriptor() ?: return null
             val targetPx = resolveTargetDimension(options, defaultPx = 256, maxPx = 768)
+            val cacheKey = "${data.path}|${data.lastModifiedMs}|${data.sizeBytes}|$targetPx"
+            val cachedFile = cachedThumbFile(context, "pdf_thumbs", cacheKey, "jpg")
+            sourceFromCachedThumb(cachedFile, "image/jpeg", options)?.let { return it }
+
+            val pfd = openReadOnlyDescriptor() ?: return null
             val bitmap = pfd.use { descriptor ->
                 renderPdfDescriptorFirstPage(descriptor, targetPx)
             } ?: return null
 
-            return ImageFetchResult(
-                image = bitmap.asImage(),
-                isSampled = true,
-                dataSource = DataSource.DISK
+            return persistThumbAndReturnSource(
+                file = cachedFile,
+                bitmap = bitmap,
+                format = Bitmap.CompressFormat.JPEG,
+                quality = 90,
+                mimeType = "image/jpeg",
+                options = options
             )
         }
 
@@ -390,18 +466,25 @@ class FilesImageLoaderFactory @Inject constructor(
         }
 
         private fun fetchAudioEmbeddedArt(): FetchResult? {
+            val targetPx = resolveTargetDimension(options, defaultPx = 256, maxPx = 512)
+            val cacheKey = "${data.path}|${data.lastModifiedMs}|${data.sizeBytes}|$targetPx"
+            val cachedFile = cachedThumbFile(context, "audio_art", cacheKey, "jpg")
+            sourceFromCachedThumb(cachedFile, "image/jpeg", options)?.let { return it }
+
             val retriever = MediaMetadataRetriever()
             try {
                 if (!configureRetrieverSource(retriever)) return null
                 val artBytes = retriever.embeddedPicture ?: return null
                 if (artBytes.isEmpty()) return null
-                val targetPx = resolveTargetDimension(options, defaultPx = 256, maxPx = 512)
-                val (bitmap, sampled) = decodeSampledBitmapWithExif(artBytes, targetPx)
+                val (bitmap, _) = decodeSampledBitmapWithExif(artBytes, targetPx)
                     ?: return null
-                return ImageFetchResult(
-                    image = bitmap.asImage(),
-                    isSampled = sampled,
-                    dataSource = DataSource.DISK
+                return persistThumbAndReturnSource(
+                    file = cachedFile,
+                    bitmap = bitmap,
+                    format = Bitmap.CompressFormat.JPEG,
+                    quality = 90,
+                    mimeType = "image/jpeg",
+                    options = options
                 )
             } finally {
                 runCatching { retriever.release() }
@@ -413,31 +496,19 @@ class FilesImageLoaderFactory @Inject constructor(
             val thumbDir = File(context.cacheDir, "video_thumbs")
             val cacheKey = "${data.path}|${data.lastModifiedMs}|${data.sizeBytes}|$targetPx".hashCode().toUInt().toString(16)
             val cachedFile = File(thumbDir, "$cacheKey.jpg")
-            if (cachedFile.exists() && cachedFile.length() > 0L) {
-                return SourceFetchResult(
-                    source = ImageSource(
-                        file = cachedFile.toOkioPath(),
-                        fileSystem = options.fileSystem
-                    ),
-                    mimeType = "image/jpeg",
-                    dataSource = DataSource.DISK
-                )
-            }
+            sourceFromCachedThumb(cachedFile, "image/jpeg", options)?.let { return it }
 
             val retriever = MediaMetadataRetriever()
             try {
                 if (!configureRetrieverSource(retriever)) return null
                 val frame = extractScaledVideoFrame(retriever, targetPx) ?: return null
-                runCatching {
-                    if (!thumbDir.exists()) thumbDir.mkdirs()
-                    cachedFile.outputStream().use { out ->
-                        frame.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                    }
-                }
-                return ImageFetchResult(
-                    image = frame.asImage(),
-                    isSampled = true,
-                    dataSource = DataSource.DISK
+                return persistThumbAndReturnSource(
+                    file = cachedFile,
+                    bitmap = frame,
+                    format = Bitmap.CompressFormat.JPEG,
+                    quality = 92,
+                    mimeType = "image/jpeg",
+                    options = options
                 )
             } finally {
                 runCatching { retriever.release() }
@@ -452,6 +523,38 @@ class FilesImageLoaderFactory @Inject constructor(
             if (!data.path.startsWith("content://")) {
                 val file = File(data.path)
                 if (file.exists() && file.isFile && file.canRead()) {
+                    val reqW = options.size.width.pxOrElse { 0 }
+                    val reqH = options.size.height.pxOrElse { 0 }
+                    val maxReq = max(reqW, reqH)
+                    val lower = data.name.lowercase()
+                    val isAnimatedOrVector = lower.endsWith(".gif") || lower.endsWith(".svg") ||
+                        cleanMime == "image/gif" || cleanMime == "image/svg+xml"
+                    if (maxReq in 1..1024 && !isAnimatedOrVector) {
+                        val usePng = lower.endsWith(".png") || lower.endsWith(".webp")
+                        val ext = if (usePng) "png" else "jpg"
+                        val thumbMime = if (usePng) "image/png" else "image/jpeg"
+                        val cacheKey = "${data.path}|${data.lastModifiedMs}|${data.sizeBytes}|$maxReq"
+                        val cachedFile = cachedThumbFile(context, "img_thumbs", cacheKey, ext)
+                        sourceFromCachedThumb(cachedFile, thumbMime, options)?.let { return it }
+
+                        val rawBytes = runCatching {
+                            if (file.length() <= 40L * 1024L * 1024L) file.readBytes() else null
+                        }.getOrNull()
+                        if (rawBytes != null && rawBytes.isNotEmpty()) {
+                            val decoded = decodeSampledBitmapWithExif(rawBytes, maxReq)
+                            if (decoded != null) {
+                                return persistThumbAndReturnSource(
+                                    file = cachedFile,
+                                    bitmap = decoded.first,
+                                    format = if (usePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,
+                                    quality = if (usePng) 100 else 88,
+                                    mimeType = thumbMime,
+                                    options = options
+                                )
+                            }
+                        }
+                    }
+
                     return SourceFetchResult(
                         source = ImageSource(
                             file = file.toOkioPath(),

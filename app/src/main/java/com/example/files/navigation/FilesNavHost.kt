@@ -78,9 +78,14 @@ import com.example.files.core.common.FileCategoryClassifier
 import com.example.files.core.common.PermissionHelper
 import com.example.files.core.designsystem.FilesMotion
 import com.example.files.core.designsystem.FilesTheme
+import com.example.files.core.designsystem.LocalCreatePillExpanded
 import com.example.files.core.designsystem.LocalMiniPlayerVisible
+import com.example.files.core.designsystem.LocalMusicPillExpanded
+import com.example.files.core.designsystem.LocalSetCreatePillExpanded
+import com.example.files.core.designsystem.LocalSetSelectionBarVisible
 import com.example.files.core.designsystem.component.FilesToastHost
 import com.example.files.core.designsystem.component.FloatingBottomDock
+import com.example.files.core.designsystem.component.FloatingMusicPill
 import com.example.files.core.designsystem.component.FloatingPasteBar
 import com.example.files.core.designsystem.component.FloatingSideDock
 import com.example.files.core.designsystem.component.LocalBottomBarScrollListener
@@ -112,6 +117,7 @@ import com.example.files.feature.apk.ApkInstallSheetHost
 import com.example.files.feature.apps.AppsScreen
 import com.example.files.feature.apps.AppsViewModel
 import com.example.files.feature.archive.ArchiveViewerScreen
+import com.example.files.feature.archive.ArchiveViewerSheet
 import com.example.files.feature.archive.ArchiveViewModel
 import com.example.files.feature.cleaner.CleanerScreen
 import com.example.files.feature.cleaner.CleanerViewModel
@@ -246,6 +252,7 @@ fun FilesNavHost(
     val storageBreakdown by storageRepository.observeStorageBreakdown().collectAsStateWithLifecycle(null)
 
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
+    var activeArchiveSheetPath by rememberSaveable { mutableStateOf<String?>(null) }
     val nowPlayingVisible = nowPlayingOpen && audioState.currentItem != null
     val chromeHidden = remember { Animatable(0f) }
     var playerDragging by remember { mutableStateOf(false) }
@@ -327,7 +334,7 @@ fun FilesNavHost(
                         } else {
                             item.path
                         }
-                        navController.navigate(FilesDestinations.viewerArchive(archiveTarget))
+                        activeArchiveSheetPath = archiveTarget
                     }
                     FileCategory.APPS -> {
                         onInstallApk(item)
@@ -341,7 +348,7 @@ fun FilesNavHost(
                             } else {
                                 item.path
                             }
-                            navController.navigate(FilesDestinations.viewerArchive(archiveTarget))
+                            activeArchiveSheetPath = archiveTarget
                         } else {
                             onOpenWith(item)
                         }
@@ -592,10 +599,17 @@ fun FilesNavHost(
     }
 
     val windowBackdrop = rememberLayerBackdrop()
+    var isSelectionBarVisible by remember { mutableStateOf(false) }
+    var isMusicPillExpanded by remember { mutableStateOf(false) }
+    var isCreatePillExpanded by remember { mutableStateOf(false) }
 
     CompositionLocalProvider(
         LocalLiquidGlassContentBackdrop provides windowBackdrop,
         LocalMiniPlayerVisible provides false,
+        LocalSetSelectionBarVisible provides { isSelectionBarVisible = it },
+        LocalMusicPillExpanded provides isMusicPillExpanded,
+        LocalCreatePillExpanded provides isCreatePillExpanded,
+        LocalSetCreatePillExpanded provides { isCreatePillExpanded = it },
         LocalBottomBarScrollListener provides {},
         com.example.files.core.designsystem.component.LocalPlayingAudioState provides
             com.example.files.core.designsystem.component.PlayingAudioState(
@@ -1240,8 +1254,8 @@ fun FilesNavHost(
             ) + fadeIn(tween(200)),
             exit = slideOutVertically(
                 targetOffsetY = { it * 2 },
-                animationSpec = tween(220, easing = FilesMotion.PrototypeEasing)
-            ) + fadeOut(tween(180)),
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeOut(tween(160)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -1252,12 +1266,53 @@ fun FilesNavHost(
                     clipboardPayload = payload,
                     onPasteHere = fileActionCallbacks::onPasteHere,
                     onClearClipboard = fileOperationManager::clearClipboard,
-                    modifier = Modifier
-                        .widthIn(max = 412.dp)
-                        .fillMaxWidth()
+                    modifier = Modifier.widthIn(max = 412.dp)
                 )
             }
         }
+
+        // Morphing Floating Music Pill (bottom-start mirror of the `+` create pill)
+        AnimatedVisibility(
+            visible = shouldShowBottomDock &&
+                audioState.currentItem != null &&
+                !nowPlayingOpen &&
+                !isSelectionBarVisible &&
+                currentClipboard == null,
+            enter = slideInVertically(
+                initialOffsetY = { it * 2 },
+                animationSpec = spring(0.85f, Spring.StiffnessMediumLow)
+            ) + fadeIn(tween(200)),
+            exit = slideOutVertically(
+                targetOffsetY = { it * 2 },
+                animationSpec = spring(0.85f, Spring.StiffnessMediumLow)
+            ) + fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 18.dp, bottom = 34.dp)
+        ) {
+            FloatingMusicPill(
+                state = audioState,
+                onOpenPlayer = { nowPlayingOpen = true },
+                onPlayPause = { audioPlaybackController.togglePlayPause() },
+                onNext = { audioPlaybackController.skipNext() },
+                onPrevious = { audioPlaybackController.skipPrevious() },
+                onClose = { audioPlaybackController.stopAndClose() },
+                onExpandedChange = { isMusicPillExpanded = it }
+            )
+        }
+
+        // Archive Viewer & Extract Bottom Sheet
+        ArchiveViewerSheet(
+            visible = activeArchiveSheetPath != null,
+            archivePath = activeArchiveSheetPath,
+            onDismissRequest = { activeArchiveSheetPath = null },
+            onShowToast = { msg -> toastState.show(msg) },
+            onOpenDestinationFolder = { folderPath ->
+                activeArchiveSheetPath = null
+                navController.navigate(FilesDestinations.folder(folderPath))
+            }
+        )
 
         // Dialog Host (Create folder, Rename, Properties, Compress, etc.)
         FileActionSheetsHost(

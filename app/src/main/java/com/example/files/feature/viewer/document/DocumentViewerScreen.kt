@@ -5,6 +5,8 @@ import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,6 +18,8 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,9 +32,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -143,7 +149,29 @@ fun DocumentViewerScreen(
         findMatchIndex = 0
         isSearchingPdf = false
         if (matches.isNotEmpty()) {
-            pdfListState.animateScrollToItem(matches.first().pageIndex)
+            val match = matches.first()
+            pdfListState.animateScrollToItem(match.pageIndex)
+            val rectTop = match.normalizedRects.firstOrNull()?.top
+            val pageSize = pdfListState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == match.pageIndex }?.size
+            val viewportH = pdfListState.layoutInfo.viewportSize.height
+            if (rectTop != null && pageSize != null && pageSize > 0) {
+                val offsetPx = (rectTop * pageSize - viewportH / 3f).toInt().coerceAtLeast(0)
+                pdfListState.animateScrollToItem(match.pageIndex, offsetPx)
+            }
+        }
+    }
+
+    LaunchedEffect(findMatchIndex, findMatches) {
+        val match = findMatches.getOrNull(findMatchIndex) ?: return@LaunchedEffect
+        pdfListState.animateScrollToItem(match.pageIndex)
+        val rectTop = match.normalizedRects.firstOrNull()?.top ?: return@LaunchedEffect
+        val pageSize = pdfListState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == match.pageIndex }?.size ?: return@LaunchedEffect
+        if (pageSize > 0) {
+            val viewportH = pdfListState.layoutInfo.viewportSize.height
+            val offsetPx = (rectTop * pageSize - viewportH / 3f).toInt().coerceAtLeast(0)
+            pdfListState.animateScrollToItem(match.pageIndex, offsetPx)
         }
     }
 
@@ -206,12 +234,30 @@ fun DocumentViewerScreen(
                 TopBarActionIconButton(
                     icon = FilesIcons.Share,
                     contentDescription = "Share",
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                     onClick = { onShare(item) }
                 )
+                if (state.content is DocumentContent.Pdf) {
+                    TopBarActionIconButton(
+                        icon = FilesIcons.Search,
+                        contentDescription = "Find in PDF",
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
+                        onClick = {
+                            if (isFindOpen) {
+                                isFindOpen = false
+                                findQuery = ""
+                                findMatches = emptyList()
+                            } else {
+                                isFindOpen = true
+                            }
+                        }
+                    )
+                }
                 Box {
                     TopBarActionIconButton(
                         icon = FilesIcons.MoreVertical,
                         contentDescription = stringResource(R.string.cd_more_options),
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                         onClick = { moreMenuOpen = true }
                     )
                     FilesAnchoredPopupMenu(
@@ -243,16 +289,12 @@ fun DocumentViewerScreen(
                     onQueryChange = { findQuery = it },
                     onPrevMatch = {
                         if (findMatches.isNotEmpty()) {
-                            val prev = (findMatchIndex - 1 + findMatches.size) % findMatches.size
-                            findMatchIndex = prev
-                            scope.launch { pdfListState.animateScrollToItem(findMatches[prev].pageIndex) }
+                            findMatchIndex = (findMatchIndex - 1 + findMatches.size) % findMatches.size
                         }
                     },
                     onNextMatch = {
                         if (findMatches.isNotEmpty()) {
-                            val next = (findMatchIndex + 1) % findMatches.size
-                            findMatchIndex = next
-                            scope.launch { pdfListState.animateScrollToItem(findMatches[next].pageIndex) }
+                            findMatchIndex = (findMatchIndex + 1) % findMatches.size
                         }
                     },
                     onClose = {
@@ -283,7 +325,10 @@ fun DocumentViewerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = colors.accent)
+                            com.example.files.core.designsystem.component.FilesLoadingIndicator(
+                                color = colors.accent,
+                                modifier = Modifier.size(44.dp)
+                            )
                             Spacer(Modifier.height(12.dp))
                             Text(
                                 text = "Loading document…",
@@ -586,111 +631,159 @@ private fun PdfFindBar(
         }
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .height(48.dp)
-            .m3Card(shape = FilesShapes.Pill, elevation = 3.dp)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clip(FilesShapes.CategoryTile)
+            .background(colors.surface)
+            .border(1.dp, colors.line, FilesShapes.CategoryTile)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            imageVector = FilesIcons.Search,
-            contentDescription = null,
-            tint = colors.mute,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        BasicTextField(
-            value = localValue,
-            onValueChange = {
-                localValue = it
-                onQueryChange(it.text)
-            },
-            singleLine = true,
-            textStyle = FilesTypography.bodyMedium.copy(color = colors.ink),
-            cursorBrush = SolidColor(colors.accent),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onNextMatch() }),
-            decorationBox = { inner ->
-                if (localValue.text.isEmpty()) {
-                    Text(
-                        text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                            "Find in PDF…"
-                        } else {
-                            "Requires Android 15+"
-                        },
-                        style = FilesTypography.bodyMedium,
-                        color = colors.mute,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                inner()
-            },
-            modifier = Modifier
-                .weight(1f)
-                .focusRequester(focusRequester)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(FilesShapes.Pill)
+                    .background(colors.track)
+                    .border(1.dp, colors.line, FilesShapes.Pill)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = FilesIcons.Search,
+                    contentDescription = null,
+                    tint = colors.mute,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    value = localValue,
+                    onValueChange = {
+                        localValue = it
+                        onQueryChange(it.text)
+                    },
+                    singleLine = true,
+                    textStyle = FilesTypography.bodyLarge.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onNextMatch() }),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (localValue.text.isEmpty()) {
+                                Text(
+                                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                        "Find in PDF…"
+                                    } else {
+                                        "Requires Android 15+"
+                                    },
+                                    style = FilesTypography.bodyLarge,
+                                    color = colors.mute,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                )
+            }
+
+            PdfFinderIconButton(
+                icon = FilesIcons.ChevronUp,
+                contentDescription = "Previous match",
+                tint = colors.ink,
+                enabled = matchCount > 0,
+                onClick = onPrevMatch
+            )
+            PdfFinderIconButton(
+                icon = FilesIcons.ChevronDown,
+                contentDescription = "Next match",
+                tint = colors.ink,
+                enabled = matchCount > 0,
+                onClick = onNextMatch
+            )
+            PdfFinderIconButton(
+                icon = FilesIcons.Close,
+                contentDescription = "Close finder",
+                tint = colors.ink,
+                enabled = true,
+                onClick = onClose
+            )
+        }
+
         if (query.isNotBlank()) {
             val statusText = when {
-                isSearching -> "…"
-                matchCount == 0 -> "0/0"
-                else -> "${currentMatchIndex + 1}/$matchCount"
+                isSearching -> "Searching…"
+                matchCount == 0 -> "No matches"
+                else -> "${currentMatchIndex + 1} of $matchCount ${if (matchCount == 1) "match" else "matches"}"
             }
             Text(
                 text = statusText,
-                style = FilesTypography.labelMedium,
+                style = FilesTypography.bodySmall,
                 color = colors.mute,
                 modifier = Modifier.padding(horizontal = 6.dp)
             )
-            Box(
-                modifier = Modifier
-                    .pressScale(0.9f)
-                    .size(30.dp)
-                    .clip(FilesShapes.Pill)
-                    .clickable(enabled = matchCount > 0, role = Role.Button, onClick = onPrevMatch),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = FilesIcons.ChevronLeft,
-                    contentDescription = "Previous match",
-                    tint = if (matchCount > 0) colors.ink else colors.mute,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .pressScale(0.9f)
-                    .size(30.dp)
-                    .clip(FilesShapes.Pill)
-                    .clickable(enabled = matchCount > 0, role = Role.Button, onClick = onNextMatch),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = FilesIcons.ChevronRight,
-                    contentDescription = "Next match",
-                    tint = if (matchCount > 0) colors.ink else colors.mute,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
-        Box(
-            modifier = Modifier
-                .pressScale(0.9f)
-                .size(30.dp)
-                .clip(FilesShapes.Pill)
-                .clickable(role = Role.Button, onClick = onClose),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = FilesIcons.Close,
-                contentDescription = "Close finder",
-                tint = colors.mute,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+    }
+}
+
+@Composable
+private fun PdfFinderIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = FilesTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+        label = "pdfFindBtnScale"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (pressed && enabled) 12.dp else 22.dp,
+        animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+        label = "pdfFindBtnCorner"
+    )
+    val shape = RoundedCornerShape(corner)
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(colors.track)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

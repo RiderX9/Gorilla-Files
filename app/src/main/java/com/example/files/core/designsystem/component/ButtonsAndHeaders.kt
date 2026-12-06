@@ -75,10 +75,16 @@ fun FilesPillButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 400f),
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
         label = "btnScale"
     )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (pressed && enabled) 14.dp else 27.dp,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "btnCorner"
+    )
+    val morphShape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
@@ -89,7 +95,7 @@ fun FilesPillButton(
                 scaleY = scale
             }
             .alpha(if (enabled) 1f else 0.4f)
-            .clip(FilesShapes.Pill)
+            .clip(morphShape)
             .background(bgColor)
             .clickable(
                 enabled = enabled,
@@ -119,24 +125,52 @@ fun FilesSwitch(
     enabled: Boolean = true
 ) {
     val colors = FilesTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     val uncheckedTrack = if (colors.isDark) colors.surface else colors.track
     val trackColor by animateColorAsState(
         targetValue = if (checked) colors.accent else uncheckedTrack,
-        animationSpec = tween(200),
+        animationSpec = FilesMotionScheme.fastEffectsSpec(),
         label = "switchTrack"
     )
+    val thumbWidth by animateDpAsState(
+        targetValue = when {
+            pressed && enabled -> 28.dp
+            checked -> 24.dp
+            else -> 20.dp
+        },
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "switchThumbW"
+    )
+    val thumbHeight by animateDpAsState(
+        targetValue = if (checked || pressed) 24.dp else 20.dp,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "switchThumbH"
+    )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 0.dp,
-        animationSpec = FilesMotion.snappySpring(),
+        targetValue = when {
+            checked && pressed -> 16.dp
+            checked -> 20.dp
+            else -> 2.dp
+        },
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
         label = "switchThumb"
     )
 
     val clickableMod = if (onCheckedChange != null && enabled) {
         Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
             role = Role.Switch,
             onClick = { onCheckedChange(!checked) }
         )
     } else Modifier
+
+    val checkScale by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "switchCheckScale"
+    )
 
     Box(
         modifier = modifier
@@ -156,10 +190,26 @@ fun FilesSwitch(
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
-                .size(24.dp)
+                .width(thumbWidth)
+                .height(thumbHeight)
                 .shadow(2.dp, FilesShapes.Pill)
-                .background(Color.White, FilesShapes.Pill)
-        )
+                .background(if (checked) Color.White else colors.mute.copy(alpha = 0.85f), FilesShapes.Pill),
+            contentAlignment = Alignment.Center
+        ) {
+            if (checkScale > 0.05f) {
+                Icon(
+                    imageVector = FilesIcons.Check,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .graphicsLayer {
+                            scaleX = checkScale
+                            scaleY = checkScale
+                        }
+                )
+            }
+        }
     }
 }
 
@@ -171,28 +221,44 @@ fun CircularCheckbox(
     val colors = FilesTheme.colors
     val bg by animateColorAsState(
         targetValue = if (checked) colors.accent else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = FilesMotionScheme.fastEffectsSpec(),
         label = "cbBg"
     )
     val border by animateColorAsState(
         targetValue = if (checked) colors.accent else colors.mute,
-        animationSpec = tween(160),
+        animationSpec = FilesMotionScheme.fastEffectsSpec(),
         label = "cbBorder"
     )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (checked) 9.dp else 13.dp,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "cbCorner"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "cbCheckScale"
+    )
+    val morphShape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
             .size(26.dp)
-            .clip(FilesShapes.Pill)
+            .clip(morphShape)
             .background(bg)
-            .border(2.dp, border, FilesShapes.Pill),
+            .border(2.dp, border, morphShape),
         contentAlignment = Alignment.Center
     ) {
-        if (checked) {
+        if (checkScale > 0.02f) {
             Icon(
                 imageVector = FilesIcons.Check,
                 contentDescription = null,
                 tint = colors.accentInk,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer {
+                        scaleX = checkScale
+                        scaleY = checkScale
+                    }
             )
         }
     }
@@ -216,7 +282,7 @@ fun FilesPromptField(
     val focused by interactionSource.collectIsFocusedAsState()
     val borderColor by animateColorAsState(
         targetValue = if (focused) colors.accent else colors.line,
-        animationSpec = tween(160),
+        animationSpec = FilesMotionScheme.fastEffectsSpec(),
         label = "fieldBorder"
     )
 
@@ -291,11 +357,14 @@ fun StickyScreenTopBar(
         }
     }
 
+    val pillSurface = if (colors.isDark) colors.track else colors.surface
     val heroStartColor = if (isSelectionMode) {
-        lerp(colors.surface, colors.accent, 0.16f)
+        lerp(pillSurface, colors.accent, 0.16f)
     } else {
-        colors.surface
+        pillSurface
     }
+    val backBadgeBg = colors.accent
+    val backBadgeFg = colors.accentInk
 
     Column(
         modifier = modifier
@@ -310,14 +379,26 @@ fun StickyScreenTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left `.fhero` pill (48dp height, 38dp inner round back button)
+            // Left `.fhero` pill (48dp height, M3E shape-morphing press + organic polygon back badge)
+            val heroInteraction = remember { MutableInteractionSource() }
+            val heroPressed by heroInteraction.collectIsPressedAsState()
+            val heroCorner by animateDpAsState(
+                targetValue = if (heroPressed) 14.dp else 24.dp,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "heroPillCorner"
+            )
+            val heroShape = androidx.compose.foundation.shape.RoundedCornerShape(heroCorner)
+            val backBadgeShape = remember { ExpressivePolygonShape(lobes = 8, amplitudeFraction = 0.08f) }
+
             Row(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .padding(end = 10.dp)
                     .height(48.dp)
-                    .pressScale(0.92f)
+                    .pressScale(0.94f)
                     .clickable(
+                        interactionSource = heroInteraction,
+                        indication = null,
                         role = Role.Button,
                         onClick = onBackClick
                     )
@@ -331,18 +412,18 @@ fun StickyScreenTopBar(
                     }
                     .shadow(
                         elevation = 4.dp,
-                        shape = FilesShapes.Pill,
+                        shape = heroShape,
                         ambientColor = Color.Black.copy(alpha = 0.12f),
                         spotColor = Color.Black.copy(alpha = 0.18f)
                     )
-                    .clip(FilesShapes.Pill)
+                    .clip(heroShape)
                     .background(
                         Brush.horizontalGradient(
                             0.0f to heroStartColor,
-                            0.85f to colors.surface
+                            0.85f to pillSurface
                         )
                     )
-                    .border(1.dp, colors.line.copy(alpha = 0.55f), FilesShapes.Pill)
+                    .border(1.dp, colors.line.copy(alpha = 0.55f), heroShape)
                     .padding(start = 5.dp, end = 20.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -350,12 +431,15 @@ fun StickyScreenTopBar(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(FilesShapes.Pill)
-                        .background(colors.accent),
+                        .background(backBadgeBg),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
                         targetState = isSelectionMode,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+                        transitionSpec = {
+                            fadeIn(FilesMotionScheme.fastEffectsSpec()) togetherWith
+                                fadeOut(FilesMotionScheme.fastEffectsSpec())
+                        },
                         label = "backIconCrossfade"
                     ) { sel ->
                         Icon(
@@ -363,7 +447,7 @@ fun StickyScreenTopBar(
                             contentDescription = stringResource(
                                 if (sel) R.string.cd_exit_selection else R.string.cd_back
                             ),
-                            tint = colors.accentInk,
+                            tint = backBadgeFg,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -374,13 +458,15 @@ fun StickyScreenTopBar(
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     AnimatedContent(
                         targetState = title,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
+                        transitionSpec = {
+                            fadeIn(FilesMotionScheme.fastEffectsSpec()) togetherWith
+                                fadeOut(FilesMotionScheme.fastEffectsSpec())
+                        },
                         label = "heroTitleCrossfade"
                     ) { targetTitle ->
                         Text(
                             text = targetTitle,
-                            style = FilesTypography.titleMedium.copy(
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            style = FilesTypography.emphasized.titleMedium.copy(
                                 fontSize = 16.sp,
                                 lineHeight = 18.sp
                             ),
@@ -401,11 +487,11 @@ fun StickyScreenTopBar(
                 }
             }
 
-            // Right `.fact` actions pill (48dp height, 40dp inner icon buttons)
+            // Right `.fact` outer pill surrounding connected action segments (matching GorillaGallery AlbumHeader)
             Row(
                 modifier = if (wrapActionsInPill) {
                     Modifier
-                        .height(48.dp)
+                        .height(46.dp)
                         .shadow(
                             elevation = 2.dp,
                             shape = FilesShapes.Pill,
@@ -413,14 +499,14 @@ fun StickyScreenTopBar(
                             spotColor = Color.Black.copy(alpha = 0.08f)
                         )
                         .clip(FilesShapes.Pill)
-                        .background(colors.surface)
+                        .background(if (colors.isDark) colors.surface else colors.track)
                         .border(1.dp, colors.line.copy(alpha = 0.55f), FilesShapes.Pill)
-                        .padding(horizontal = 3.dp)
+                        .padding(horizontal = 4.dp)
                 } else {
-                    Modifier.height(48.dp)
+                    Modifier.height(46.dp)
                 },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (wrapActionsInPill) 2.dp else 4.dp),
                 content = actionsContent
             )
         }
@@ -434,29 +520,60 @@ fun StickyScreenTopBar(
     }
 }
 
+enum class TopBarActionPosition { SINGLE, FIRST, MIDDLE, LAST }
+
 @Composable
 fun TopBarActionIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    position: TopBarActionPosition = TopBarActionPosition.SINGLE
 ) {
     val colors = FilesTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "actionBtnScale"
+    )
+    val restBtnBg = if (colors.isDark) colors.track else colors.surface
+    val shape = when (position) {
+        TopBarActionPosition.SINGLE -> FilesShapes.Pill
+        TopBarActionPosition.FIRST -> androidx.compose.foundation.shape.RoundedCornerShape(
+            topStart = 19.dp, bottomStart = 19.dp, topEnd = 6.dp, bottomEnd = 6.dp
+        )
+        TopBarActionPosition.MIDDLE -> androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+        TopBarActionPosition.LAST -> androidx.compose.foundation.shape.RoundedCornerShape(
+            topStart = 6.dp, bottomStart = 6.dp, topEnd = 19.dp, bottomEnd = 19.dp
+        )
+    }
     Box(
         modifier = modifier
-            .size(48.dp) // 48dp accessible touch target inside 48dp pill
+            .size(38.dp)
             .alpha(if (enabled) 1f else 0.35f)
-            .clip(FilesShapes.Pill)
-            .pressScale(0.90f)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(restBtnBg)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = colors.ink,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -503,7 +620,7 @@ fun InScreenSearchBar(
     }
 
     if (progress > 0.001f) {
-        val containerHeight = (64f * progress).dp
+        val containerHeight = (68f * progress).dp
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -514,13 +631,18 @@ fun InScreenSearchBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 6.dp)
-                    .height(48.dp)
+                    .height(56.dp)
                     .graphicsLayer {
                         alpha = progress
                         translationY = (1f - progress) * (-46.dp.toPx())
                     }
-                    .m3Card(shape = FilesShapes.Pill, elevation = 3.dp)
-                    .padding(start = 16.dp, end = 6.dp),
+                    .m3Card(
+                        shape = FilesShapes.Pill,
+                        elevation = 3.dp,
+                        containerColor = if (colors.isDark) colors.track else colors.surface,
+                        borderColor = colors.line.copy(alpha = 0.55f)
+                    )
+                    .padding(start = 18.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -584,7 +706,7 @@ fun InScreenSearchBar(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(FilesShapes.Pill)
-                        .background(colors.track)
+                        .background(if (colors.isDark) colors.surface else colors.track)
                         .clickable(role = Role.Button, onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {

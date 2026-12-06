@@ -30,6 +30,7 @@ import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -41,6 +42,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -79,6 +82,7 @@ class VaultRepositoryImpl @Inject constructor(
 
     private var backgroundLockJob: Job? = null
     private var idleLockJob: Job? = null
+    private val pendingFinalizeMutex = Mutex()
 
     private val vaultDir: File
         get() = File(context.filesDir, VAULT_FOLDER_NAME).apply {
@@ -169,7 +173,14 @@ class VaultRepositoryImpl @Inject constructor(
             vaultKeyManager.isUnlocked,
             vaultDao.observeAll()
         ) { unlocked, entities ->
-            if (!unlocked || entities.isEmpty()) {
+            if (!unlocked) {
+                return@combine emptyList()
+            }
+            val stagedDir = File(context.filesDir, PENDING_VAULT_FOLDER_NAME)
+            if (stagedDir.exists() && stagedDir.listFiles { f -> f.isFile && f.extension == "vault" }?.isNotEmpty() == true) {
+                scope.launch { finalizePendingImportsIfUnlocked() }
+            }
+            if (entities.isEmpty()) {
                 return@combine emptyList()
             }
             val masterKey = vaultKeyManager.getMasterKeyCopy() ?: return@combine emptyList()
@@ -904,12 +915,13 @@ class VaultRepositoryImpl @Inject constructor(
         }
     }
 
-    private suspend fun finalizePendingImportsIfUnlocked() = withContext(dispatchers.io) {
+    private suspend fun finalizePendingImportsIfUnlocked() = withContext(dispatchers.io + NonCancellable) {
+        pendingFinalizeMutex.withLock {
         val stagedDir = File(context.filesDir, PENDING_VAULT_FOLDER_NAME)
-        if (!stagedDir.exists()) return@withContext
+        if (!stagedDir.exists()) return@withLock
         val pendingDataFiles = stagedDir.listFiles { f -> f.isFile && f.extension == "vault" }
-            ?.takeIf { it.isNotEmpty() } ?: return@withContext
-        val masterKey = vaultKeyManager.getMasterKeyCopy() ?: return@withContext
+            ?.takeIf { it.isNotEmpty() } ?: return@withLock
+        val masterKey = vaultKeyManager.getMasterKeyCopy() ?: return@withLock
         try {
             val destDir = vaultDir
             for (pendingData in pendingDataFiles) {
@@ -960,6 +972,7 @@ class VaultRepositoryImpl @Inject constructor(
             }
         } finally {
             masterKey.fill(0)
+        }
         }
     }
 

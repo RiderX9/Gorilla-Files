@@ -47,10 +47,20 @@ sealed interface FolderMode {
 }
 
 @Immutable
+data class CategoryFolderFilter(
+    val path: String,
+    val label: String,
+    val count: Int
+)
+
+@Immutable
 data class FolderUiState(
     val mode: FolderMode? = null,
     val rawItems: List<FileItem> = emptyList(),
+    val allSortedItems: List<FileItem> = emptyList(),
     val sortedItems: List<FileItem> = emptyList(),
+    val folderFilters: List<CategoryFolderFilter> = emptyList(),
+    val selectedFolderFilterPath: String? = null,
     val visibleTotalCount: Int = 0,
     val computedTotalBytes: Long? = null,
     val isLoading: Boolean = true,
@@ -141,6 +151,7 @@ class FolderViewModel @Inject constructor(
 
     private val _userSelectedSort = MutableStateFlow<SortField?>(null)
     private val _computedTotalBytes = MutableStateFlow<Long?>(null)
+    private val _selectedFolderFilterPath = MutableStateFlow<String?>(null)
 
     init {
         viewModelScope.launch(dispatcherProvider.io) {
@@ -178,7 +189,8 @@ class FolderViewModel @Inject constructor(
         val query: String,
         val searchOpen: Boolean,
         val selectedPaths: Set<String>,
-        val isRefreshing: Boolean
+        val isRefreshing: Boolean,
+        val selectedFolderFilterPath: String?
     )
 
     private data class EnvironmentSnapshot(
@@ -233,13 +245,15 @@ class FolderViewModel @Inject constructor(
         _inScreenQuery,
         _isSearchOpen,
         _selectedPaths,
-        _isRefreshing
-    ) { query, searchOpen, selected, refreshing ->
+        _isRefreshing,
+        _selectedFolderFilterPath
+    ) { query, searchOpen, selected, refreshing, folderFilterPath ->
         InteractiveControls(
             query = query,
             searchOpen = searchOpen,
             selectedPaths = selected,
-            isRefreshing = refreshing
+            isRefreshing = refreshing,
+            selectedFolderFilterPath = folderFilterPath
         )
     }
 
@@ -309,8 +323,47 @@ class FolderViewModel @Inject constructor(
 
         val effectiveSortBy = userSort ?: env.settings.sortBy
 
-        val visibleTotal = rawItems.count { env.settings.showHiddenFiles || !it.isHidden }
-        val sorted = FileItemSorter.sortAndFilter(
+        val folderFilters = if (currentMode is FolderMode.Category) {
+            rawItems
+                .asSequence()
+                .filter { env.settings.showHiddenFiles || !it.isHidden }
+                .groupBy { it.parentPath }
+                .map { (parentPath, group) ->
+                    val label = java.io.File(parentPath).name
+                        .ifBlank { group.firstOrNull()?.parentDisplayName.orEmpty() }
+                        .ifBlank { "Internal storage" }
+                    CategoryFolderFilter(
+                        path = parentPath,
+                        label = label,
+                        count = group.size
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<CategoryFolderFilter> { it.count }
+                        .thenBy { it.label.lowercase() }
+                )
+        } else {
+            emptyList()
+        }
+
+        val activeFolderFilterPath = if (
+            currentMode is FolderMode.Category &&
+            controls.selectedFolderFilterPath != null &&
+            folderFilters.any { it.path == controls.selectedFolderFilterPath }
+        ) {
+            controls.selectedFolderFilterPath
+        } else {
+            null
+        }
+
+        val itemsForFilter = if (activeFolderFilterPath != null) {
+            rawItems.filter { it.parentPath == activeFolderFilterPath }
+        } else {
+            rawItems
+        }
+
+        val visibleTotal = itemsForFilter.count { env.settings.showHiddenFiles || !it.isHidden }
+        val allSorted = FileItemSorter.sortAndFilter(
             items = rawItems,
             sortBy = effectiveSortBy,
             foldersFirst = env.settings.foldersFirst,
@@ -318,8 +371,13 @@ class FolderViewModel @Inject constructor(
             inScreenQuery = if (controls.searchOpen) controls.query else "",
             showExtensions = env.settings.showFileExtensions
         )
+        val sorted = if (activeFolderFilterPath != null) {
+            allSorted.filter { it.parentPath == activeFolderFilterPath }
+        } else {
+            allSorted
+        }
         if (!controls.searchOpen || controls.query.isBlank()) {
-            modeKey(currentMode)?.let { sortedSnapshotCache[it] = sorted }
+            modeKey(currentMode)?.let { sortedSnapshotCache[it] = allSorted }
         }
 
         val validPaths = sorted.mapTo(HashSet(sorted.size)) { it.path }
@@ -333,7 +391,10 @@ class FolderViewModel @Inject constructor(
         FolderUiState(
             mode = currentMode,
             rawItems = rawItems,
+            allSortedItems = allSorted,
             sortedItems = sorted,
+            folderFilters = folderFilters,
+            selectedFolderFilterPath = activeFolderFilterPath,
             visibleTotalCount = visibleTotal,
             computedTotalBytes = computedBytes,
             isLoading = loading,
@@ -409,9 +470,14 @@ class FolderViewModel @Inject constructor(
         if (_mode.value != nextMode) {
             _mode.value = nextMode
             _selectedPaths.value = emptySet()
+            _selectedFolderFilterPath.value = null
             _isSearchOpen.value = false
             _inScreenQuery.value = ""
         }
+    }
+
+    fun selectFolderFilter(path: String?) {
+        _selectedFolderFilterPath.value = path
     }
 
     fun loadTarget(path: String?, category: FileCategory?) {

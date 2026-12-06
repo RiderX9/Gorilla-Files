@@ -472,6 +472,10 @@ class AudioPlaybackController @Inject constructor(
                 val count = controller.mediaItemCount
                 val currentIdx = controller.currentMediaItemIndex
                 if (count > 1 && currentIdx in 0 until count) {
+                    val currentItem = activeQueue.getOrNull(currentIdx)
+                    if (currentItem != null) {
+                        activeQueue = listOf(currentItem)
+                    }
                     if (currentIdx + 1 < count) {
                         controller.removeMediaItems(currentIdx + 1, count)
                     }

@@ -590,15 +590,15 @@ private fun InstallingApkContent(
     }
 
     Spacer(Modifier.height(12.dp))
-    LinearProgressIndicator(
-        progress = { clamped },
+    com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
+        progress = clamped,
         color = colors.accent,
         trackColor = colors.track,
+        strokeWidth = 6.dp,
+        waveAmplitude = 2.5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp)
-            .height(8.dp)
-            .clip(FilesShapes.Pill)
     )
 
     Spacer(Modifier.height(10.dp))

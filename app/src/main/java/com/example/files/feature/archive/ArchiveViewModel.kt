@@ -141,6 +141,20 @@ class ArchiveViewModel @Inject constructor(
         vaultTempFile?.delete()
     }
 
+    fun openArchive(path: String) {
+        if (path.isBlank()) return
+        vaultTempFile?.delete()
+        vaultTempFile = null
+        currentPrefixFlow.value = ""
+        selectedEntriesFlow.value = emptySet()
+        summaryFlow.value = null
+        needsPasswordFlow.value = false
+        errorMessageFlow.value = null
+        resolvedPathFlow.value = path
+        displayNameFlow.value = path.substringAfterLast('/')
+        loadArchive(path)
+    }
+
     fun loadArchive(path: String, password: String? = null) {
         isLoadingFlow.value = true
         errorMessageFlow.value = null

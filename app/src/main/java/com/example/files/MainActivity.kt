@@ -104,19 +104,7 @@ open class MainActivity : FragmentActivity() {
             val settings = settingsState.value
             val homeViewModel: com.example.files.feature.home.HomeViewModel =
                 androidx.hilt.navigation.compose.hiltViewModel()
-            val homeUiState by homeViewModel.uiState.collectAsStateWithLifecycle()
-            var splashTimedOut by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                kotlinx.coroutines.delay(1200)
-                splashTimedOut = true
-            }
-
-            val isHomeReady = !homeUiState.isInitialLoading &&
-                homeUiState.breakdown.totalBytes > 0L &&
-                homeUiState.userAppsCount > 0
-            splashScreen.setKeepOnScreenCondition {
-                settings == null || (!isHomeReady && !splashTimedOut)
-            }
+            splashScreen.setKeepOnScreenCondition { settings == null }
 
             if (settings == null) {
                 return@setContent

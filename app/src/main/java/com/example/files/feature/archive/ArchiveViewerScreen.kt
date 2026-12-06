@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -89,12 +93,46 @@ import com.example.files.domain.model.ArchiveEntryItem
 import com.example.files.domain.model.FileItem
 
 @Composable
+fun ArchiveViewerSheet(
+    visible: Boolean,
+    archivePath: String?,
+    onDismissRequest: () -> Unit,
+    onShowToast: (String) -> Unit,
+    onOpenDestinationFolder: (String) -> Unit,
+    viewModel: ArchiveViewModel = hiltViewModel()
+) {
+    LaunchedEffect(visible, archivePath) {
+        if (visible && !archivePath.isNullOrBlank()) {
+            viewModel.openArchive(archivePath)
+        }
+    }
+
+    FilesBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismissRequest,
+        scrollable = false
+    ) {
+        ArchiveViewerScreen(
+            viewModel = viewModel,
+            onBackClick = onDismissRequest,
+            onShowToast = onShowToast,
+            onOpenDestinationFolder = { folderPath ->
+                onDismissRequest()
+                onOpenDestinationFolder(folderPath)
+            },
+            isSheetMode = true
+        )
+    }
+}
+
+@Composable
 fun ArchiveViewerScreen(
     viewModel: ArchiveViewModel,
     onBackClick: () -> Unit,
     onShowToast: (String) -> Unit = {},
     onOpenDestinationFolder: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSheetMode: Boolean = false
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -116,9 +154,12 @@ fun ArchiveViewerScreen(
             val targetDir = viewModel.extractWithOptions(destDir, putInNewFolder)
             if (openAfter && targetDir != null) {
                 onOpenDestinationFolder(targetDir)
+            } else if (isSheetMode && targetDir != null) {
+                onBackClick()
             }
         },
         onSubmitPassword = viewModel::submitPassword,
+        isSheetMode = isSheetMode,
         modifier = modifier
     )
 }
@@ -134,7 +175,8 @@ fun ArchiveViewerScreen(
     onClearSelection: () -> Unit,
     onExtractWithOptions: (destDir: String, putInNewFolder: Boolean, openWhenDone: Boolean) -> Unit,
     onSubmitPassword: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSheetMode: Boolean = false
 ) {
     val colors = FilesTheme.colors
     val isRoot = uiState.currentPrefix.isEmpty()
@@ -168,87 +210,164 @@ fun ArchiveViewerScreen(
     var passwordDialogOpen by remember(uiState.needsPasswordPrompt) { mutableStateOf(uiState.needsPasswordPrompt) }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.bg)
+        modifier = if (isSheetMode) {
+            modifier.fillMaxWidth()
+        } else {
+            modifier
+                .fillMaxSize()
+                .background(colors.bg)
+        }
     ) {
-        StickyScreenTopBar(
-            title = if (hasSelection) {
-                "${uiState.selectedEntryPaths.size} selected"
-            } else if (isRoot) {
-                uiState.archiveName
-            } else {
-                uiState.currentPrefix.substringAfterLast('/')
-            },
-            subtitle = if (hasSelection) {
-                FileFormatters.formatBytes(uiState.selectedBytes)
-            } else {
-                uiState.summary?.let { "${it.totalEntries} entries · ${it.formatLabel}" } ?: "Archive"
-            },
-            heroTintColor = colors.accent,
-            isScrolled = false,
-            wrapActionsInPill = true,
-            onBackClick = {
-                when {
-                    hasSelection -> onClearSelection()
-                    !isRoot -> onNavigateUp()
-                    else -> onBackClick()
-                }
-            },
-            actionsContent = {
+        val headerTitle = if (hasSelection) {
+            "${uiState.selectedEntryPaths.size} selected"
+        } else if (isRoot) {
+            uiState.archiveName
+        } else {
+            uiState.currentPrefix.substringAfterLast('/')
+        }
+        val headerSubtitle = if (hasSelection) {
+            FileFormatters.formatBytes(uiState.selectedBytes)
+        } else {
+            uiState.summary?.let { "${it.totalEntries} entries · ${it.formatLabel}" } ?: "Archive"
+        }
+        val allVisibleSelected = uiState.visibleEntries.isNotEmpty() &&
+            uiState.visibleEntries.all { it.entryPath in uiState.selectedEntryPaths }
+
+        if (isSheetMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TopBarActionIconButton(
-                        icon = Icons.Rounded.DoneAll,
-                        contentDescription = "Select all",
-                        onClick = onSelectAllVisible
-                    )
-                    Box {
-                        TopBarActionIconButton(
-                            icon = Icons.Rounded.MoreVert,
-                            contentDescription = "More options",
-                            onClick = { showMoreMenu = true }
-                        )
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            containerColor = colors.surface
+                    if (!isRoot) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(colors.track)
+                                .clickable(role = Role.Button, onClick = onNavigateUp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            val allVisibleSelected = uiState.visibleEntries.isNotEmpty() &&
-                                uiState.visibleEntries.all { it.entryPath in uiState.selectedEntryPaths }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (allVisibleSelected) "Deselect all" else "Select all",
-                                        color = colors.ink
+                            Icon(
+                                imageVector = FilesIcons.ChevronLeft,
+                                contentDescription = "Up",
+                                tint = colors.ink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = headerTitle,
+                            style = FilesTypography.titleLarge.copy(fontSize = 20.sp),
+                            color = colors.ink,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = headerSubtitle,
+                            style = FilesTypography.bodySmall,
+                            color = colors.mute,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (uiState.visibleEntries.isNotEmpty()) {
+                    val pillBg = if (colors.isDark) colors.track else colors.bg
+                    Box(
+                        modifier = Modifier
+                            .pressScale(0.94f)
+                            .clip(FilesShapes.Pill)
+                            .background(pillBg)
+                            .clickable(role = Role.Button) {
+                                if (allVisibleSelected) onClearSelection() else onSelectAllVisible()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (allVisibleSelected) "Deselect all" else "Select all",
+                            style = FilesTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.seeAllAccent
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        } else {
+            StickyScreenTopBar(
+                title = headerTitle,
+                subtitle = headerSubtitle,
+                heroTintColor = colors.accent,
+                isScrolled = false,
+                wrapActionsInPill = true,
+                onBackClick = {
+                    when {
+                        hasSelection -> onClearSelection()
+                        !isRoot -> onNavigateUp()
+                        else -> onBackClick()
+                    }
+                },
+                actionsContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        TopBarActionIconButton(
+                            icon = Icons.Rounded.DoneAll,
+                            contentDescription = "Select all",
+                            position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
+                            onClick = onSelectAllVisible
+                        )
+                        Box {
+                            TopBarActionIconButton(
+                                icon = Icons.Rounded.MoreVert,
+                                contentDescription = "More options",
+                                position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
+                                onClick = { showMoreMenu = true }
+                            )
+                            com.example.files.core.designsystem.component.FilesAnchoredPopupMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                actions = listOf(
+                                    com.example.files.core.designsystem.component.PopupMenuAction(
+                                        label = if (allVisibleSelected) "Deselect all" else "Select all",
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onSelectAllVisible()
+                                        }
+                                    ),
+                                    com.example.files.core.designsystem.component.PopupMenuAction(
+                                        label = "Extract…",
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showExtractSheet = true
+                                        }
+                                    ),
+                                    com.example.files.core.designsystem.component.PopupMenuAction(
+                                        label = "Details",
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showDetailsSheet = true
+                                        }
                                     )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onSelectAllVisible()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Extract…", color = colors.ink) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    showExtractSheet = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Details", color = colors.ink) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    showDetailsSheet = true
-                                }
+                                )
                             )
                         }
                     }
                 }
-            }
-        )
+            )
+        }
 
         // Breadcrumbs for Archive Folders
         ArchiveBreadcrumbBar(
@@ -309,12 +428,14 @@ fun ArchiveViewerScreen(
         }
 
         if (uiState.isLoading) {
-            LinearProgressIndicator(
+            com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp),
+                    .padding(horizontal = 18.dp),
                 color = colors.accent,
-                trackColor = colors.line
+                trackColor = colors.line,
+                strokeWidth = 3.dp,
+                waveAmplitude = 2.dp
             )
         }
 
@@ -323,10 +444,18 @@ fun ArchiveViewerScreen(
             androidx.compose.foundation.lazy.LazyListState()
         }
 
+        val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+        val maxSheetListHeight = (screenHeightDp * 0.45f).dp.coerceIn(140.dp, 420.dp)
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+            modifier = if (isSheetMode) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetListHeight)
+            } else {
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            }
         ) {
             when {
                 uiState.isLoading && uiState.visibleEntries.isEmpty() -> {
@@ -342,8 +471,23 @@ fun ArchiveViewerScreen(
                 else -> {
                     LazyColumn(
                         state = currentListState,
-                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 96.dp),
-                        modifier = Modifier.fillMaxSize()
+                        overscrollEffect = if (isSheetMode) null else androidx.compose.foundation.rememberOverscrollEffect(),
+                        contentPadding = PaddingValues(
+                            start = if (isSheetMode) 4.dp else 18.dp,
+                            end = if (isSheetMode) 4.dp else 18.dp,
+                            top = 4.dp,
+                            bottom = if (isSheetMode) 8.dp else 96.dp
+                        ),
+                        modifier = if (isSheetMode) {
+                            Modifier
+                                .fillMaxSize()
+                                .absorbSheetInnerOverscroll(
+                                    canScrollBackward = { currentListState.canScrollBackward },
+                                    canScrollForward = { currentListState.canScrollForward }
+                                )
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
                     ) {
                         itemsIndexed(uiState.visibleEntries, key = { _, it -> it.entryPath }) { index, entry ->
                             val isSelected = uiState.selectedEntryPaths.contains(entry.entryPath)
@@ -367,110 +511,232 @@ fun ArchiveViewerScreen(
                 }
             }
 
-            // Floating bottom extract bar (matches HTML prototype: Extract all/N selected · size + Choose destination + Clear)
-            if (uiState.summary != null && !uiState.isLoading) {
+            // Floating bottom extract bar (only in full-screen mode)
+            if (!isSheetMode && uiState.summary != null && !uiState.isLoading) {
                 val barBytes = if (hasSelection) uiState.selectedBytes else uiState.totalUnpackedBytes
                 val barLabel = if (hasSelection) {
                     "Extract ${uiState.selectedEntryPaths.size} selected · ${FileFormatters.formatBytes(barBytes)}"
                 } else {
                     "Extract all · ${FileFormatters.formatBytes(barBytes)}"
                 }
+                val baseSurface = if (colors.isDark) colors.track else colors.surface
+                val containerBg = androidx.compose.ui.graphics.lerp(baseSurface, colors.accent, 0.22f)
+                val innerPillBg = if (colors.isDark) {
+                    androidx.compose.ui.graphics.lerp(containerBg, colors.bg, 0.42f)
+                } else {
+                    androidx.compose.ui.graphics.lerp(containerBg, colors.accent, 0.14f)
+                }
+
+                val extractInteraction = remember { MutableInteractionSource() }
+                val extractPressed by extractInteraction.collectIsPressedAsState()
+                val extractScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (extractPressed) 0.95f else 1f,
+                    animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+                    label = "extractPillScale"
+                )
+                val extractShape = if (hasSelection) {
+                    RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+                } else {
+                    FilesShapes.Pill
+                }
+
+                val folderInteraction = remember { MutableInteractionSource() }
+                val folderPressed by folderInteraction.collectIsPressedAsState()
+                val folderCorner by androidx.compose.animation.core.animateDpAsState(
+                    targetValue = if (folderPressed) 16.dp else 28.dp,
+                    animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+                    label = "extractFolderCorner"
+                )
+                val folderScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (folderPressed) 0.92f else 1f,
+                    animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+                    label = "extractFolderScale"
+                )
+                val folderShape = RoundedCornerShape(folderCorner)
+
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
-                        .widthIn(max = 420.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .then(if (isSheetMode) Modifier else Modifier.navigationBarsPadding())
+                        .padding(horizontal = if (isSheetMode) 4.dp else 16.dp, vertical = if (isSheetMode) 6.dp else 14.dp)
+                        .wrapContentWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .pressScale(0.96f)
+                            .widthIn(max = 332.dp)
+                            .height(60.dp)
                             .shadow(
-                                elevation = 6.dp,
+                                elevation = 12.dp,
                                 shape = FilesShapes.Pill,
-                                ambientColor = Color.Black.copy(alpha = 0.16f),
-                                spotColor = Color.Black.copy(alpha = 0.22f)
+                                ambientColor = Color.Black.copy(alpha = 0.18f),
+                                spotColor = Color.Black.copy(alpha = 0.26f)
                             )
                             .clip(FilesShapes.Pill)
-                            .background(colors.accent)
-                            .clickable(role = Role.Button) {
-                                onExtractWithOptions(destPath, putInNewFolder, openWhenDone)
-                            }
-                            .padding(horizontal = 18.dp),
-                        contentAlignment = Alignment.Center
+                            .background(containerBg)
+                            .border(1.dp, colors.accent.copy(alpha = 0.25f), FilesShapes.Pill)
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = barLabel,
-                            style = FilesTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = colors.accentInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .height(52.dp)
+                                .graphicsLayer {
+                                    scaleX = extractScale
+                                    scaleY = extractScale
+                                }
+                                .clip(extractShape)
+                                .background(innerPillBg)
+                                .clickable(
+                                    interactionSource = extractInteraction,
+                                    indication = null,
+                                    role = Role.Button
+                                ) {
+                                    onExtractWithOptions(destPath, putInNewFolder, openWhenDone)
+                                }
+                                .padding(horizontal = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = barLabel,
+                                style = FilesTypography.emphasized.labelLarge.copy(fontSize = 14.sp),
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (hasSelection) {
+                            val clearInteraction = remember { MutableInteractionSource() }
+                            val clearPressed by clearInteraction.collectIsPressedAsState()
+                            val clearScale by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = if (clearPressed) 0.92f else 1f,
+                                animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+                                label = "extractClearScale"
+                            )
+                            val clearShape = RoundedCornerShape(
+                                topStart = 6.dp,
+                                bottomStart = 6.dp,
+                                topEnd = 26.dp,
+                                bottomEnd = 26.dp
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .graphicsLayer {
+                                        scaleX = clearScale
+                                        scaleY = clearScale
+                                    }
+                                    .clip(clearShape)
+                                    .background(innerPillBg)
+                                    .clickable(
+                                        interactionSource = clearInteraction,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = onClearSelection
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear selection",
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
-                            .pressScale(0.92f)
+                            .size(56.dp)
+                            .graphicsLayer {
+                                scaleX = folderScale
+                                scaleY = folderScale
+                            }
                             .shadow(
-                                elevation = 4.dp,
-                                shape = CircleShape,
-                                ambientColor = Color.Black.copy(alpha = 0.14f),
-                                spotColor = Color.Black.copy(alpha = 0.2f)
+                                elevation = 12.dp,
+                                shape = folderShape,
+                                ambientColor = Color.Black.copy(alpha = 0.18f),
+                                spotColor = Color.Black.copy(alpha = 0.26f)
                             )
-                            .clip(CircleShape)
-                            .background(colors.surface)
-                            .border(1.dp, colors.line, CircleShape)
+                            .clip(folderShape)
+                            .background(colors.accent)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = folderInteraction,
                                 indication = null,
                                 role = Role.Button
-                            ) { showExtractSheet = true },
+                            ) {
+                                showExtractSheet = true
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Folder,
                             contentDescription = "Choose destination",
-                            tint = colors.ink,
+                            tint = colors.accentInk,
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                }
+            }
+        }
 
-                    if (hasSelection) {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .pressScale(0.92f)
-                                .shadow(
-                                    elevation = 4.dp,
-                                    shape = CircleShape,
-                                    ambientColor = Color.Black.copy(alpha = 0.14f),
-                                    spotColor = Color.Black.copy(alpha = 0.2f)
-                                )
-                                .clip(CircleShape)
-                                .background(colors.surface)
-                                .border(1.dp, colors.line, CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    role = Role.Button,
-                                    onClick = onClearSelection
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear selection",
-                                tint = colors.ink,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+        if (isSheetMode) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+            ) {
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(colors.line)
+                )
+                Spacer(Modifier.height(12.dp))
+
+                val barBytes = if (hasSelection) uiState.selectedBytes else uiState.totalUnpackedBytes
+                val extractLabel = if (uiState.summary == null || uiState.isLoading) {
+                    "Loading archive…"
+                } else if (hasSelection) {
+                    "Extract ${uiState.selectedEntryPaths.size} selected · ${FileFormatters.formatBytes(barBytes)}"
+                } else {
+                    "Extract all · ${FileFormatters.formatBytes(barBytes)}"
+                }
+
+                FilesPillButton(
+                    text = extractLabel,
+                    style = PillButtonStyle.ACCENT,
+                    enabled = uiState.summary != null && !uiState.isLoading,
+                    onClick = { onExtractWithOptions(destPath, putInNewFolder, openWhenDone) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                val animatedDismiss = LocalBottomSheetDismiss.current ?: onBackClick
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilesPillButton(
+                        text = "Options",
+                        style = PillButtonStyle.GHOST,
+                        enabled = uiState.summary != null && !uiState.isLoading,
+                        onClick = { showExtractSheet = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilesPillButton(
+                        text = "Cancel",
+                        style = PillButtonStyle.GHOST,
+                        onClick = animatedDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -535,21 +801,24 @@ fun ArchiveViewerScreen(
             else -> File(destPath).name.ifBlank { destPath }
         }
 
+        val sheetCardBg = if (colors.isDark) colors.track else colors.bg
+
         Text(
             text = sheetTitle,
-            style = FilesTypography.titleLarge,
+            style = FilesTypography.emphasized.titleLarge,
             color = colors.ink,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         Spacer(Modifier.height(14.dp))
 
         Column(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .m3ListCardItem(index = 0, totalCount = 3)
+                    .m3ListCardItem(index = 0, totalCount = 3, elevation = 0.dp, containerColor = sheetCardBg)
                     .clickable(role = Role.Button) {
                         showExtractSheet = false
                         showDestPickerSheet = true
@@ -582,7 +851,7 @@ fun ArchiveViewerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .m3ListCardItem(index = 1, totalCount = 3)
+                    .m3ListCardItem(index = 1, totalCount = 3, elevation = 0.dp, containerColor = sheetCardBg)
                     .clickable(role = Role.Switch) { putInNewFolder = !putInNewFolder }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -602,20 +871,16 @@ fun ArchiveViewerScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Switch(
+                com.example.files.core.designsystem.component.FilesSwitch(
                     checked = putInNewFolder,
-                    onCheckedChange = { putInNewFolder = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = colors.accent
-                    )
+                    onCheckedChange = { putInNewFolder = it }
                 )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .m3ListCardItem(index = 2, totalCount = 3)
+                    .m3ListCardItem(index = 2, totalCount = 3, elevation = 0.dp, containerColor = sheetCardBg)
                     .clickable(role = Role.Switch) { openWhenDone = !openWhenDone }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -627,13 +892,9 @@ fun ArchiveViewerScreen(
                     color = colors.ink,
                     modifier = Modifier.weight(1f)
                 )
-                Switch(
+                com.example.files.core.designsystem.component.FilesSwitch(
                     checked = openWhenDone,
-                    onCheckedChange = { openWhenDone = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = colors.accent
-                    )
+                    onCheckedChange = { openWhenDone = it }
                 )
             }
         }
@@ -783,26 +1044,28 @@ fun ArchiveViewerScreen(
             "Password" to if (uiState.summary?.isEncrypted == true) "Required to extract" else "None",
             "Location" to (archiveFile.parent ?: uiState.archivePath)
         )
+        val detailsCardBg = if (colors.isDark) colors.track else colors.bg
         Text(
             text = "Archive details",
-            style = FilesTypography.titleLarge,
+            style = FilesTypography.emphasized.titleLarge,
             color = colors.ink,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         Spacer(Modifier.height(12.dp))
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .m3Card(
-                    shape = RoundedCornerShape(22.dp),
-                    elevation = 3.dp,
-                    containerColor = colors.bg
-                )
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             details.forEachIndexed { idx, (k, v) ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .m3ListCardItem(
+                            index = idx,
+                            totalCount = details.size,
+                            elevation = 0.dp,
+                            containerColor = detailsCardBg
+                        )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -815,14 +1078,6 @@ fun ArchiveViewerScreen(
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (idx < details.lastIndex) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(colors.line.copy(alpha = 0.6f))
                     )
                 }
             }

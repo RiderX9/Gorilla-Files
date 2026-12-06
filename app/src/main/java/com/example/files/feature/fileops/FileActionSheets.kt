@@ -352,54 +352,105 @@ private fun CompressSheetContent(
     var selectedFormat by remember { mutableStateOf(ArchiveFormat.ZIP) }
     var passwordValue by remember { mutableStateOf(TextFieldValue("")) }
 
+    val itemPlural = pluralStringResource(R.plurals.count_items, items.size, items.size)
+    val unselectedFmtBg = if (colors.isDark) colors.track else colors.bg
+
     Text(
         text = stringResource(R.string.action_compress),
-        style = FilesTypography.titleLarge,
+        style = FilesTypography.emphasized.titleLarge,
         color = colors.ink,
         modifier = Modifier.padding(horizontal = 4.dp)
     )
-    Spacer(Modifier.height(10.dp))
+    Text(
+        text = "Package $itemPlural into an archive",
+        style = FilesTypography.bodySmall,
+        color = colors.mute,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+    Spacer(Modifier.height(14.dp))
+    Text(
+        text = "Archive name",
+        style = FilesTypography.emphasized.labelMedium,
+        color = colors.mute,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+    )
     FilesPromptField(
         value = nameValue,
         onValueChange = { nameValue = it },
         placeholder = "Archive name"
     )
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = "Format",
+        style = FilesTypography.emphasized.labelMedium,
+        color = colors.mute,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+    )
 
-    // `.zfm` / `.zf` format pills matching prototype lines 318-320, 1424
+    // M3E shape-morphing format pills
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ArchiveFormat.entries.forEach { fmt ->
             val selected = fmt == selectedFormat
-            Box(
+            val fmtCorner by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (selected) 12.dp else 22.dp,
+                animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+                label = "fmtCorner"
+            )
+            val fmtBg by androidx.compose.animation.animateColorAsState(
+                targetValue = if (selected) colors.accent else unselectedFmtBg,
+                animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastEffectsSpec(),
+                label = "fmtBg"
+            )
+            val fmtFg by androidx.compose.animation.animateColorAsState(
+                targetValue = if (selected) colors.accentInk else colors.ink,
+                animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastEffectsSpec(),
+                label = "fmtFg"
+            )
+            val fmtShape = androidx.compose.foundation.shape.RoundedCornerShape(fmtCorner)
+            Row(
                 modifier = Modifier
                     .weight(1f)
+                    .pressScale(0.95f)
                     .height(44.dp)
-                    .clip(FilesShapes.Pill)
-                    .background(if (selected) colors.accent else colors.track)
-                    .border(
-                        width = 1.dp,
-                        color = if (selected) Color.Transparent else colors.line,
-                        shape = FilesShapes.Pill
-                    )
+                    .clip(fmtShape)
+                    .background(fmtBg)
                     .clickable(role = Role.RadioButton) {
                         selectedFormat = fmt
                         if (!fmt.supportsPasswordWrite) passwordValue = TextFieldValue("")
-                    },
-                contentAlignment = Alignment.Center
+                    }
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
+                if (selected) {
+                    Icon(
+                        imageVector = FilesIcons.Check,
+                        contentDescription = null,
+                        tint = fmtFg,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
                 Text(
                     text = fmt.label,
-                    style = FilesTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (selected) colors.accentInk else colors.ink
+                    style = FilesTypography.emphasized.labelLarge,
+                    color = fmtFg,
+                    maxLines = 1
                 )
             }
         }
     }
 
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = "Encryption",
+        style = FilesTypography.emphasized.labelMedium,
+        color = colors.mute,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+    )
     if (selectedFormat.supportsPasswordWrite) {
         FilesPromptField(
             value = passwordValue,
@@ -417,8 +468,7 @@ private fun CompressSheetContent(
         )
     }
 
-    Spacer(Modifier.height(12.dp))
-    val itemPlural = pluralStringResource(R.plurals.count_items, items.size, items.size)
+    Spacer(Modifier.height(14.dp))
     FilesPillButton(
         text = "Compress $itemPlural",
         enabled = nameValue.text.isNotBlank(),
@@ -455,7 +505,7 @@ private fun ExtractPasswordSheetContent(
 
     Text(
         text = "Password required",
-        style = FilesTypography.titleLarge,
+        style = FilesTypography.emphasized.titleLarge,
         color = colors.ink,
         modifier = Modifier.padding(horizontal = 4.dp)
     )
@@ -806,14 +856,13 @@ private fun PropertiesSheetContent(
                             color = colors.mute
                         )
                         Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { hashProgress },
+                        com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
+                            progress = hashProgress,
                             color = colors.accent,
                             trackColor = colors.track,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(FilesShapes.Pill)
+                            strokeWidth = 5.dp,
+                            waveAmplitude = 2.5.dp,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -884,7 +933,7 @@ fun FileOperationProgressOverlay(
         if (conflict != null) {
             Text(
                 text = "File already exists",
-                style = FilesTypography.titleLarge,
+                style = FilesTypography.emphasized.titleLarge,
                 color = colors.ink,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )

@@ -5,8 +5,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -22,11 +26,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -85,9 +94,12 @@ fun TextEditorScreen(
     var showUnsavedSheet by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
+    val vScrollState = rememberScrollState()
     val isEditorScrolled by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > 8 ||
+                vScrollState.value > 8
         }
     }
 
@@ -164,11 +176,18 @@ fun TextEditorScreen(
     }
 
     val scrollToLine: (Int) -> Unit = { lineZeroBased ->
-        val targetLine = lineZeroBased + 1
-        val chunkIdx = chunks.indexOfFirst { targetLine in it.startLine until (it.startLine + it.lineCount) }
-            .takeIf { it >= 0 } ?: 0
-        scope.launch {
-            listState.animateScrollToItem(chunkIdx)
+        if (!(chunks.size == 1 && !state.isReadOnly)) {
+            val targetLine = lineZeroBased + 1
+            val lineHeightPx = with(density) { (state.fontSizeSp * 1.55f).sp.toPx() }
+            val chunkIdx = chunks.indexOfFirst { targetLine in it.startLine until (it.startLine + it.lineCount) }
+                .takeIf { it >= 0 } ?: 0
+            val chunk = chunks.getOrNull(chunkIdx)
+            val lineInChunk = if (chunk != null) (targetLine - chunk.startLine).coerceAtLeast(0) else 0
+            val viewportH = listState.layoutInfo.viewportSize.height.toFloat()
+            val offsetPx = (lineInChunk * lineHeightPx - viewportH / 3f).roundToInt().coerceAtLeast(0)
+            scope.launch {
+                listState.animateScrollToItem(chunkIdx, offsetPx)
+            }
         }
     }
 
@@ -206,6 +225,7 @@ fun TextEditorScreen(
                 icon = FilesIcons.Check,
                 contentDescription = stringResource(R.string.action_save),
                 enabled = state.isDirty && !state.isReadOnly,
+                position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                 onClick = {
                     viewModel.saveChanges { _, msg -> onShowToast(msg) }
                 }
@@ -213,6 +233,7 @@ fun TextEditorScreen(
             TopBarActionIconButton(
                 icon = FilesIcons.Search,
                 contentDescription = "Find and replace",
+                position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                 onClick = { viewModel.toggleFindBar() }
             )
             EditorMoreMenuButton(
@@ -230,12 +251,24 @@ fun TextEditorScreen(
                 onSmallerText = { viewModel.adjustFontSize(-1f) },
                 onGoToTop = {
                     viewModel.moveCursorToTop()
-                    scope.launch { listState.animateScrollToItem(0) }
+                    scope.launch {
+                        if (chunks.size == 1 && !state.isReadOnly) {
+                            vScrollState.animateScrollTo(0)
+                        } else {
+                            listState.animateScrollToItem(0)
+                        }
+                    }
                 },
                 onGoToBottom = {
                     viewModel.moveCursorToBottom()
-                    val lastIdx = (chunks.size - 1).coerceAtLeast(0)
-                    scope.launch { listState.animateScrollToItem(lastIdx) }
+                    scope.launch {
+                        if (chunks.size == 1 && !state.isReadOnly) {
+                            vScrollState.animateScrollTo(vScrollState.maxValue)
+                        } else {
+                            val lastIdx = (chunks.size - 1).coerceAtLeast(0)
+                            listState.animateScrollToItem(lastIdx)
+                        }
+                    }
                 },
                 onShareText = {
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -259,7 +292,10 @@ fun TextEditorScreen(
         when {
             state.isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = colors.accent)
+                    com.example.files.core.designsystem.component.FilesLoadingIndicator(
+                        color = colors.accent,
+                        modifier = Modifier.size(44.dp)
+                    )
                 }
             }
 
@@ -423,6 +459,7 @@ fun TextEditorScreen(
                         wordWrap = state.wordWrap,
                         monoStyle = monoStyle,
                         listState = listState,
+                        vScrollState = vScrollState,
                         findQuery = state.findQuery,
                         activeMatchGlobalOffset = state.matchIndices.getOrNull(state.activeMatchPos),
                         modifier = Modifier
@@ -586,26 +623,18 @@ private fun FindReplaceCard(
                     }
                 }
             )
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(FilesShapes.Pill)
-                    .background(colors.track)
-                    .clickable(enabled = matchCount > 0, role = Role.Button, onClick = onPrev),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(FilesIcons.ChevronUp, contentDescription = "Previous match", tint = colors.ink, modifier = Modifier.size(18.dp))
-            }
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(FilesShapes.Pill)
-                    .background(colors.track)
-                    .clickable(enabled = matchCount > 0, role = Role.Button, onClick = onNext),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(FilesIcons.ChevronDown, contentDescription = "Next match", tint = colors.ink, modifier = Modifier.size(18.dp))
-            }
+            FindCardIconButton(
+                icon = FilesIcons.ChevronUp,
+                contentDescription = "Previous match",
+                enabled = matchCount > 0,
+                onClick = onPrev
+            )
+            FindCardIconButton(
+                icon = FilesIcons.ChevronDown,
+                contentDescription = "Next match",
+                enabled = matchCount > 0,
+                onClick = onNext
+            )
         }
 
         if (!isReadOnly) {
@@ -636,12 +665,35 @@ private fun FindReplaceCard(
                         }
                     }
                 )
+                val replaceInteraction = remember { MutableInteractionSource() }
+                val replacePressed by replaceInteraction.collectIsPressedAsState()
+                val replaceScale by animateFloatAsState(
+                    targetValue = if (replacePressed && findQuery.isNotEmpty()) 0.94f else 1f,
+                    animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                    label = "replaceScale"
+                )
+                val replaceCorner by animateDpAsState(
+                    targetValue = if (replacePressed && findQuery.isNotEmpty()) 12.dp else 22.dp,
+                    animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                    label = "replaceCorner"
+                )
+                val replaceShape = RoundedCornerShape(replaceCorner)
                 Box(
                     modifier = Modifier
                         .height(44.dp)
-                        .clip(FilesShapes.Pill)
+                        .graphicsLayer {
+                            scaleX = replaceScale
+                            scaleY = replaceScale
+                        }
+                        .clip(replaceShape)
                         .background(colors.accent)
-                        .clickable(enabled = findQuery.isNotEmpty(), role = Role.Button, onClick = onReplaceAll)
+                        .clickable(
+                            interactionSource = replaceInteraction,
+                            indication = ripple(),
+                            enabled = findQuery.isNotEmpty(),
+                            role = Role.Button,
+                            onClick = onReplaceAll
+                        )
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -671,6 +723,55 @@ private fun FindReplaceCard(
 }
 
 @Composable
+private fun FindCardIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = FilesTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "findBtnScale"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (pressed && enabled) 12.dp else 22.dp,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "findBtnCorner"
+    )
+    val shape = RoundedCornerShape(corner)
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(colors.track)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.ink,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
 private fun EditorMoreMenuButton(
     isHtmlFile: Boolean,
     showHtmlPreview: Boolean,
@@ -694,6 +795,7 @@ private fun EditorMoreMenuButton(
         TopBarActionIconButton(
             icon = FilesIcons.MoreVertical,
             contentDescription = stringResource(R.string.cd_more_options),
+            position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
             onClick = { moreMenuOpen = true }
         )
         FilesAnchoredPopupMenu(
@@ -843,6 +945,7 @@ private fun TextEditorBody(
     wordWrap: Boolean,
     monoStyle: TextStyle,
     listState: LazyListState,
+    vScrollState: ScrollState = rememberScrollState(),
     findQuery: String = "",
     activeMatchGlobalOffset: Int? = null,
     modifier: Modifier = Modifier
@@ -861,7 +964,6 @@ private fun TextEditorBody(
     ) {
         val viewportHeight = maxHeight
         if (chunks.size == 1 && !isReadOnly) {
-            val vScrollState = rememberScrollState()
             val density = LocalDensity.current
             val viewportHeightPx = with(density) { viewportHeight.toPx() }
             val edgeMarginPx = with(density) { 48.dp.toPx() }
@@ -871,6 +973,21 @@ private fun TextEditorBody(
             var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
             var activePointerPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
             val currentLocalValue by rememberUpdatedState(activeLocalValue)
+
+            LaunchedEffect(activeMatchGlobalOffset) {
+                val offset = activeMatchGlobalOffset ?: return@LaunchedEffect
+                val res = snapshotFlow { layoutResult }.filterNotNull().first()
+                val localOffset = (offset - chunks[0].startOffset).coerceIn(0, res.layoutInput.text.length)
+                val box = runCatching { res.getBoundingBox(localOffset) }.getOrNull() ?: return@LaunchedEffect
+                val targetY = (box.top + padPx - viewportHeightPx / 2f).roundToInt()
+                    .coerceIn(0, vScrollState.maxValue)
+                vScrollState.animateScrollTo(targetY)
+                if (!wordWrap) {
+                    val targetX = (box.left - 80f).roundToInt()
+                        .coerceIn(0, hScrollState.maxValue)
+                    hScrollState.animateScrollTo(targetX)
+                }
+            }
 
             LaunchedEffect(activeChunkIndex) {
                 if (activeChunkIndex != 0) {
@@ -998,6 +1115,17 @@ private fun TextEditorBody(
                 }
             }
         } else {
+            val density = LocalDensity.current
+            val viewportHeightPx = with(density) { viewportHeight.toPx() }
+            LaunchedEffect(activeMatchGlobalOffset, chunks.size) {
+                val offset = activeMatchGlobalOffset ?: return@LaunchedEffect
+                val chunkIdx = chunks.indexOfFirst { offset in it.startOffset until it.endOffset }
+                    .takeIf { it >= 0 } ?: return@LaunchedEffect
+                val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == chunkIdx }
+                if (!isVisible) {
+                    listState.scrollToItem(chunkIdx)
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -1027,7 +1155,16 @@ private fun TextEditorBody(
                             userActivatedChunk = true
                             onActivateChunk(chunkIndex, tapOffset)
                         },
-                        onActiveLocalValueChange = onActiveLocalValueChange
+                        onActiveLocalValueChange = onActiveLocalValueChange,
+                        onMatchBoundingBox = { box ->
+                            val targetOffset = (box.top - viewportHeightPx / 3f).roundToInt().coerceAtLeast(0)
+                            listState.animateScrollToItem(chunkIndex, targetOffset)
+                            if (!wordWrap) {
+                                val targetX = (box.left - 80f).roundToInt()
+                                    .coerceIn(0, hScrollState.maxValue)
+                                hScrollState.animateScrollTo(targetX)
+                            }
+                        }
                     )
                 }
 
@@ -1070,6 +1207,7 @@ private fun TextChunkRow(
     requestFocusOnActivate: Boolean = false,
     onActivateChunk: (Int) -> Unit,
     onActiveLocalValueChange: (TextFieldValue) -> Unit,
+    onMatchBoundingBox: (suspend (Rect) -> Unit)? = null,
     minEditorHeight: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     Row(
@@ -1178,8 +1316,24 @@ private fun TextChunkRow(
                         .bringIntoViewRequester(bringIntoViewRequester)
                         .focusRequester(focusRequester)
                 )
+                LaunchedEffect(activeMatchGlobalOffset) {
+                    val offset = activeMatchGlobalOffset ?: return@LaunchedEffect
+                    if (offset !in chunk.startOffset until chunk.endOffset) return@LaunchedEffect
+                    val res = snapshotFlow { editLayoutResult }.filterNotNull().first()
+                    val localOffset = (offset - chunk.startOffset).coerceIn(0, res.layoutInput.text.length)
+                    val box = runCatching { res.getBoundingBox(localOffset) }.getOrNull() ?: return@LaunchedEffect
+                    onMatchBoundingBox?.invoke(box)
+                }
             } else {
                 var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                LaunchedEffect(activeMatchGlobalOffset) {
+                    val offset = activeMatchGlobalOffset ?: return@LaunchedEffect
+                    if (offset !in chunk.startOffset until chunk.endOffset) return@LaunchedEffect
+                    val res = snapshotFlow { layoutResult }.filterNotNull().first()
+                    val localOffset = (offset - chunk.startOffset).coerceIn(0, res.layoutInput.text.length)
+                    val box = runCatching { res.getBoundingBox(localOffset) }.getOrNull() ?: return@LaunchedEffect
+                    onMatchBoundingBox?.invoke(box)
+                }
                 val highlightedChunkText = remember(
                     chunk.displayText,
                     chunk.startOffset,

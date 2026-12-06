@@ -383,11 +383,13 @@ fun VaultScreen(
                 TopBarActionIconButton(
                     icon = FilesIcons.Plus,
                     contentDescription = "Add files",
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                     onClick = { showAddFilesSheet = true }
                 )
                 TopBarActionIconButton(
                     icon = FilesIcons.LockClosed,
                     contentDescription = "Lock vault",
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                     onClick = {
                         viewModel.lockVault()
                         onLockedExit()
@@ -397,6 +399,7 @@ fun VaultScreen(
                     TopBarActionIconButton(
                         icon = FilesIcons.MoreVertical,
                         contentDescription = stringResource(R.string.cd_more_options),
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                         onClick = { topMenuOpen = true }
                     )
                     FilesAnchoredPopupMenu(
@@ -700,6 +703,11 @@ fun VaultScreen(
         }
 
         // Floating Liquid-Glass Selection Action Bar
+        val setSelectionBarVisible = com.example.files.core.designsystem.LocalSetSelectionBarVisible.current
+        DisposableEffect(isSelectionMode) {
+            setSelectionBarVisible(isSelectionMode)
+            onDispose { setSelectionBarVisible(false) }
+        }
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         val isMiniPlayerVisible = LocalMiniPlayerVisible.current
         val selectionBarBottomPadding by androidx.compose.animation.core.animateDpAsState(
@@ -763,23 +771,16 @@ fun VaultScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .wrapContentWidth()
-                    .widthIn(max = 412.dp)
-                    .height(58.dp)
-                    .m3ExpressivePillBackdrop(
-                        shape = CircleShape,
-                        backdrop = listBackdrop
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            com.example.files.core.designsystem.component.FilesFloatingSelectionToolbar(
+                onDelete = {
+                    activeDialog = ActiveVaultDialog.ConfirmDeleteMultiple(selectedItems)
+                }
             ) {
                 VaultSelectionBarAction(
                     icon = FilesIcons.Share,
                     label = stringResource(R.string.action_share),
                     tint = colors.ink,
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                     onClick = {
                         activeDialog = ActiveVaultDialog.ConfirmExternalShareMultiple(selectedItems)
                     }
@@ -788,16 +789,9 @@ fun VaultScreen(
                     icon = FilesIcons.RestoreFromTrash,
                     label = "Restore",
                     tint = colors.ink,
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                     onClick = {
                         activeDialog = ActiveVaultDialog.RestoreMultiple(selectedItems)
-                    }
-                )
-                VaultSelectionBarAction(
-                    icon = FilesIcons.Trash,
-                    label = stringResource(R.string.action_delete),
-                    tint = colors.danger,
-                    onClick = {
-                        activeDialog = ActiveVaultDialog.ConfirmDeleteMultiple(selectedItems)
                     }
                 )
                 Box(modifier = Modifier.wrapContentWidth()) {
@@ -805,6 +799,7 @@ fun VaultScreen(
                         icon = FilesIcons.MoreVertical,
                         label = "More",
                         tint = colors.ink,
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                         onClick = { moreSelectionMenuExpanded = true }
                     )
                     FilesAnchoredPopupMenu(
@@ -1184,31 +1179,18 @@ private fun VaultSelectionBarAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     tint: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isDestructive: Boolean = false,
+    position: com.example.files.core.designsystem.component.TopBarActionPosition = com.example.files.core.designsystem.component.TopBarActionPosition.SINGLE
 ) {
-    Column(
-        modifier = Modifier
-            .pressScale(targetScale = 0.94f)
-            .width(62.dp)
-            .height(46.dp)
-            .clip(FilesShapes.Pill)
-            .clickable(role = Role.Button, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(20.dp)
-        )
-        Text(
-            text = label,
-            style = FilesTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = tint,
-            maxLines = 1
-        )
-    }
+    com.example.files.core.designsystem.component.FilesFloatingSelectionAction(
+        icon = icon,
+        label = label,
+        tint = tint,
+        isDestructive = isDestructive,
+        position = position,
+        onClick = onClick
+    )
 }
 
 private fun launchEphemeralOpenWithChooser(
@@ -1269,14 +1251,13 @@ private fun VaultImportProgressCard(
             )
         }
         Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { progress.fraction },
+        com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
+            progress = progress.fraction,
             color = colors.accent,
             trackColor = colors.track,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(FilesShapes.Pill)
+            strokeWidth = 5.dp,
+            waveAmplitude = 2.dp,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -1382,6 +1363,7 @@ fun AddFilesToVaultSheet(
                     FilesFilterChip(
                         label = vol.name,
                         selected = activeRoot == volPath,
+                        showBorder = false,
                         height = 36.dp,
                         onClick = {
                             activeRoot = volPath

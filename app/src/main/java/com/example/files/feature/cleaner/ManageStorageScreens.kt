@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -535,7 +537,7 @@ fun StorageDetailsScreen(
                 HeaderActionPill(
                     icon = Icons.Rounded.AutoAwesome,
                     label = "Clean junk",
-                    badge = if (homeState.cleanableBytes > 0L) FileFormatters.formatBytes(homeState.cleanableBytes) else null,
+                    badge = null,
                     enabled = homeState.cleanableBytes > 0L,
                     onClick = onOpenFreeUpSpace
                 )
@@ -1078,36 +1080,69 @@ private fun HeaderActionPill(
     onClick: () -> Unit
 ) {
     val colors = FilesTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (pressed && enabled) 14.dp else 24.dp,
+        animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+        label = "hdrActionCorner"
+    )
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+        label = "hdrActionScale"
+    )
+    val pillShape = RoundedCornerShape(corner)
+    val iconShape = remember {
+        com.example.files.core.designsystem.component.ExpressivePolygonShape(
+            lobes = 8,
+            amplitudeFraction = 0.08f
+        )
+    }
     Row(
         modifier = Modifier
             .height(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = 4.dp,
+                shape = pillShape,
+                ambientColor = Color.Black.copy(alpha = 0.12f),
+                spotColor = Color.Black.copy(alpha = 0.18f)
+            )
+            .clip(pillShape)
+            .background(if (colors.isDark) colors.track else colors.surface)
+            .border(1.dp, colors.line.copy(alpha = 0.55f), pillShape)
             .clickable(
+                interactionSource = interactionSource,
+                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick
             )
-            .shadow(
-                elevation = 4.dp,
-                shape = FilesShapes.Pill,
-                ambientColor = Color.Black.copy(alpha = 0.12f),
-                spotColor = Color.Black.copy(alpha = 0.18f)
-            )
-            .clip(FilesShapes.Pill)
-            .background(colors.surface)
-            .border(1.dp, colors.line.copy(alpha = 0.55f), FilesShapes.Pill)
-            .padding(horizontal = 14.dp),
+            .padding(start = 6.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) colors.accent else colors.mute,
-            modifier = Modifier.size(16.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(iconShape)
+                .background(if (enabled) colors.accent else colors.track),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) colors.accentInk else colors.mute,
+                modifier = Modifier.size(17.dp)
+            )
+        }
         Text(
             text = label,
-            style = FilesTypography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
+            style = FilesTypography.emphasized.labelLarge.copy(fontSize = 13.5.sp),
             color = if (enabled) colors.ink else colors.mute,
             maxLines = 1
         )

@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -45,6 +48,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,9 +58,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,6 +103,7 @@ import com.example.files.core.designsystem.component.autoHideBottomBarOnScroll
 import com.example.files.core.designsystem.component.FilesAnchoredPopupMenu
 import com.example.files.core.designsystem.component.FilesBottomSheet
 import com.example.files.core.designsystem.component.FilesEmptyState
+import com.example.files.core.designsystem.component.FilesFilterChip
 import com.example.files.core.designsystem.component.SelectionBarAction
 import com.example.files.core.designsystem.component.FilesPickerSheetContent
 import com.example.files.core.designsystem.component.FilesSkeletonList
@@ -155,6 +163,7 @@ fun FolderScreen(
         onToggleViewMode = viewModel::toggleViewMode,
         onSetSortBy = viewModel::setSortBy,
         onToggleShowHidden = viewModel::toggleShowHiddenFiles,
+        onSelectFolderFilter = viewModel::selectFolderFilter,
         listScrollPosition = viewModel.listScrollPosition,
         gridScrollPosition = viewModel.gridScrollPosition,
         scrollResetVersion = scrollResetVersion,
@@ -184,6 +193,7 @@ fun FolderScreen(
     onToggleViewMode: () -> Unit,
     onSetSortBy: (SortField) -> Unit,
     onToggleShowHidden: () -> Unit,
+    onSelectFolderFilter: (String?) -> Unit = {},
     listScrollPosition: PersistedScrollPosition = remember { PersistedScrollPosition() },
     gridScrollPosition: PersistedScrollPosition = remember { PersistedScrollPosition() },
     scrollResetVersion: Int = 0,
@@ -219,6 +229,9 @@ fun FolderScreen(
         hasItems = hasContentItems && isGrid
     )
 
+    val pageListStates = remember(modeKey) { mutableStateMapOf<String, LazyListState>() }
+    val pageGridStates = remember(modeKey) { mutableStateMapOf<String, LazyGridState>() }
+
     var handledScrollResetVersion by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(scrollResetVersion) {
         if (scrollResetVersion > handledScrollResetVersion) {
@@ -227,15 +240,24 @@ fun FolderScreen(
             gridScrollPosition.reset()
             listState.scrollToItem(0, 0)
             gridState.scrollToItem(0, 0)
+            pageListStates.values.forEach { it.scrollToItem(0, 0) }
+            pageGridStates.values.forEach { it.scrollToItem(0, 0) }
         }
     }
 
-    val isScrolled by remember(isGrid) {
+    val activeFilterPath = if (uiState.mode is FolderMode.Category && uiState.folderFilters.isNotEmpty()) {
+        uiState.selectedFolderFilterPath
+    } else {
+        null
+    }
+    val activeListState = activeFilterPath?.let { pageListStates[it] } ?: listState
+    val activeGridState = activeFilterPath?.let { pageGridStates[it] } ?: gridState
+    val isScrolled by remember(isGrid, activeListState, activeGridState) {
         derivedStateOf {
             if (isGrid) {
-                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 6
+                activeGridState.firstVisibleItemIndex > 0 || activeGridState.firstVisibleItemScrollOffset > 6
             } else {
-                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 6
+                activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 6
             }
         }
     }
@@ -460,6 +482,7 @@ fun FolderScreen(
                 TopBarActionIconButton(
                     icon = FilesIcons.Sort,
                     contentDescription = stringResource(R.string.cd_sort),
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                     onClick = { sortSheetOpen = true }
                 )
                 TopBarActionIconButton(
@@ -467,12 +490,14 @@ fun FolderScreen(
                     contentDescription = stringResource(
                         if (isGrid) R.string.cd_switch_list else R.string.cd_switch_grid
                     ),
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                     onClick = onToggleViewMode
                 )
                 Box {
                     TopBarActionIconButton(
                         icon = FilesIcons.MoreVertical,
                         contentDescription = stringResource(R.string.cd_more_options),
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                         onClick = { moreMenuExpanded = true }
                     )
                     FilesAnchoredPopupMenu(
@@ -493,7 +518,46 @@ fun FolderScreen(
                 onClose = onCloseSearch
             )
 
-            if (breadcrumbs.isNotEmpty()) {
+            val showCategoryFolderChips = uiState.mode is FolderMode.Category && uiState.folderFilters.isNotEmpty()
+            val selectedTabIndex = remember(uiState.selectedFolderFilterPath, uiState.folderFilters) {
+                val p = uiState.selectedFolderFilterPath
+                if (p == null) 0 else (uiState.folderFilters.indexOfFirst { it.path == p } + 1).coerceAtLeast(0)
+            }
+            if (showCategoryFolderChips) {
+                val chipRowState = rememberLazyListState()
+                LaunchedEffect(selectedTabIndex) {
+                    chipRowState.animateScrollToItem(selectedTabIndex)
+                }
+                LazyRow(
+                    state = chipRowState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "all_folders") {
+                        FilesFilterChip(
+                            label = "All",
+                            selected = uiState.selectedFolderFilterPath == null,
+                            showBorder = false,
+                            height = 38.dp,
+                            onClick = { onSelectFolderFilter(null) }
+                        )
+                    }
+                    items(uiState.folderFilters, key = { it.path }) { folderFilter ->
+                        val isSelected = uiState.selectedFolderFilterPath == folderFilter.path
+                        FilesFilterChip(
+                            label = folderFilter.label,
+                            selected = isSelected,
+                            showBorder = false,
+                            height = 38.dp,
+                            onClick = {
+                                onSelectFolderFilter(if (isSelected) null else folderFilter.path)
+                            }
+                        )
+                    }
+                }
+            } else if (breadcrumbs.isNotEmpty()) {
                 BreadcrumbTrail(
                     crumbs = breadcrumbs,
                     modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
@@ -539,7 +603,7 @@ fun FolderScreen(
                         }
                     }
 
-                    uiState.sortedItems.isEmpty() -> {
+                    uiState.sortedItems.isEmpty() && !showCategoryFolderChips -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -575,317 +639,111 @@ fun FolderScreen(
                         }
                     }
 
-                    !isGrid -> {
-                        val isCategoryMode = uiState.mode is FolderMode.Category || uiState.mode is FolderMode.Recent
-                        val isDateSort = uiState.settings.sortBy == SortField.DATE_MODIFIED ||
-                            uiState.settings.sortBy == SortField.DATE_OLDEST
-                        val dateSections = remember(
-                            uiState.sortedItems,
-                            isDateSort,
-                            uiState.settings.foldersFirst
-                        ) {
-                            if (isDateSort) {
-                                groupItemsByDate(
-                                    items = uiState.sortedItems,
-                                    foldersFirst = uiState.settings.foldersFirst
-                                )
+                    showCategoryFolderChips -> {
+                        val pageCount = 1 + uiState.folderFilters.size
+                        val pagerState = rememberPagerState(
+                            initialPage = selectedTabIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+                            pageCount = { pageCount }
+                        )
+                        var pendingProgrammaticPage by remember { mutableStateOf<Int?>(null) }
+                        LaunchedEffect(selectedTabIndex, pageCount) {
+                            val target = selectedTabIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                            if (pagerState.currentPage != target) {
+                                pendingProgrammaticPage = target
+                                try {
+                                    pagerState.animateScrollToPage(target)
+                                } finally {
+                                    if (pendingProgrammaticPage == target) {
+                                        pendingProgrammaticPage = null
+                                    }
+                                }
+                            }
+                        }
+                        LaunchedEffect(pagerState.currentPage) {
+                            val current = pagerState.currentPage
+                            if (pendingProgrammaticPage == null && current != selectedTabIndex) {
+                                val targetPath = if (current == 0) null else uiState.folderFilters.getOrNull(current - 1)?.path
+                                onSelectFolderFilter(targetPath)
+                            }
+                        }
+                        val listTopPadding = if (breadcrumbs.isNotEmpty() || showCategoryFolderChips) 2.dp else 6.dp
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            val filter = if (page == 0) null else uiState.folderFilters.getOrNull(page - 1)
+                            val filterPrefix = filter?.path?.let { "$it/" }
+                            val pageItems = if (page == 0) {
+                                uiState.allSortedItems
+                            } else if (filterPrefix == null) {
+                                emptyList()
                             } else {
-                                listOf(DateSection(key = "all", label = null, items = uiState.sortedItems))
+                                remember(uiState.allSortedItems, filterPrefix) {
+                                    uiState.allSortedItems.filter { it.path.startsWith(filterPrefix) }
+                                }
                             }
-                        }
-                        Box(modifier = Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .autoHideBottomBarOnScroll(
-                                    enabled = uiState.settings.autoHideBottomBar,
-                                    canScrollForward = { listState.canScrollForward }
-                                ),
-                            contentPadding = PaddingValues(
-                                start = 18.dp,
-                                end = 18.dp,
-                                top = if (breadcrumbs.isNotEmpty()) 2.dp else 6.dp,
-                                bottom = bottomPadding
+                            val totalCountForPage = if (page == 0) {
+                                uiState.allSortedItems.size
+                            } else {
+                                filter?.count ?: pageItems.size
+                            }
+                            val pageListState = if (page == 0) {
+                                listState
+                            } else {
+                                val key = filter?.path ?: "page_$page"
+                                pageListStates.getOrPut(key) { LazyListState() }
+                            }
+                            val pageGridState = if (page == 0) {
+                                gridState
+                            } else {
+                                val key = filter?.path ?: "page_$page"
+                                pageGridStates.getOrPut(key) { LazyGridState() }
+                            }
+                            FolderItemsBody(
+                                pageItems = pageItems,
+                                totalCountForPage = totalCountForPage,
+                                uiState = uiState,
+                                isGrid = isGrid,
+                                isLandscape = isLandscape,
+                                isSelectionMode = isSelectionMode,
+                                listState = pageListState,
+                                gridState = pageGridState,
+                                topPadding = listTopPadding,
+                                bottomPadding = bottomPadding,
+                                directoryModePath = directoryModePath,
+                                internalRoot = internalRoot,
+                                numberFormat = numberFormat,
+                                fileActionCallbacks = fileActionCallbacks,
+                                onNavigateToDirectory = onNavigateToDirectory,
+                                onEnterSelection = onEnterSelection,
+                                onToggleSelection = onToggleSelection,
+                                onToggleGroupSelection = onToggleGroupSelection
                             )
-                        ) {
-                            dateSections.forEachIndexed { sectionIndex, section ->
-                                val sectionLabel = section.label
-                                if (sectionLabel != null) {
-                                    item(key = "hdr_${section.key}", contentType = "date_header") {
-                                        val allSectionSelected = section.items.isNotEmpty() &&
-                                            section.items.all { it.path in uiState.selectedPaths }
-                                        DateSectionHeader(
-                                            label = sectionLabel,
-                                            isFirstSection = sectionIndex == 0,
-                                            isSelectionMode = isSelectionMode,
-                                            allSelected = allSectionSelected,
-                                            onToggleSelectAll = {
-                                                haptics.selectionTick()
-                                                onToggleGroupSelection(section.items)
-                                            }
-                                        )
-                                    }
-                                }
-                                val sectionTotal = section.items.size
-                                itemsIndexed(
-                                    items = section.items,
-                                    key = { _, item -> item.path },
-                                    contentType = { _, item -> item.isDirectory }
-                                ) { index, item ->
-                                    val displayTitle = FileFormatters.displayName(
-                                        rawName = item.name,
-                                        isDirectory = item.isDirectory,
-                                        showExtensions = uiState.settings.showFileExtensions
-                                    )
-                                    val subtitle = formatFolderRowSubtitle(
-                                        item = item,
-                                        sortBy = uiState.settings.sortBy,
-                                        showParentName = isCategoryMode,
-                                        numberFormat = numberFormat
-                                    )
-                                    val isSelected = item.path in uiState.selectedPaths
-                                    val rowMenu = if (isSelectionMode) {
-                                        emptyList()
-                                    } else {
-                                        FileMenuBuilder.buildRowMenuActions(
-                                            item = item,
-                                            isBookmarked = item.path in uiState.favoritePaths,
-                                            clipboard = uiState.clipboard,
-                                            canPasteIntoFolder = item.isDirectory,
-                                            callbacks = fileActionCallbacks
-                                        )
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .folderListCardItem(
-                                                index = index,
-                                                totalCount = sectionTotal,
-                                                surfaceColor = if (colors.isDark) colors.track else colors.surface,
-                                                borderColor = colors.line
-                                            )
-                                    ) {
-                                        FileListRow(
-                                            item = item,
-                                            title = displayTitle,
-                                            subtitle = subtitle,
-                                            showDivider = false,
-                                            isSelected = isSelected,
-                                            isSelectionMode = isSelectionMode,
-                                            onClick = {
-                                                if (isSelectionMode) {
-                                                    haptics.selectionTick()
-                                                    onToggleSelection(item)
-                                                } else if (item.isDirectory) {
-                                                    onNavigateToDirectory(item.path)
-                                                } else {
-                                                    if (item.category == com.example.files.domain.model.FileCategory.IMAGES ||
-                                                        item.category == com.example.files.domain.model.FileCategory.VIDEOS ||
-                                                        item.category == com.example.files.domain.model.FileCategory.AUDIO
-                                                    ) {
-                                                        val mediaSiblings = uiState.sortedItems.filter {
-                                                            !it.isDirectory && it.category == item.category
-                                                        }
-                                                        com.example.files.feature.fileops.MediaViewerQueue.setQueue(mediaSiblings)
-                                                    }
-                                                    fileActionCallbacks.onOpenItem(item)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (!isSelectionMode) {
-                                                    haptics.longPressStart()
-                                                    onEnterSelection(item)
-                                                } else {
-                                                    haptics.selectionTick()
-                                                    onToggleSelection(item)
-                                                }
-                                            },
-                                            menuActions = rowMenu
-                                        )
-                                    }
-                                }
-                            }
-
-                            item(key = "folder_footer_count") {
-                                ShowingCountFooter(
-                                    shownCount = uiState.sortedItems.size,
-                                    totalCount = uiState.visibleTotalCount,
-                                    numberFormat = numberFormat
-                                )
-                            }
-                        }
-                        if (uiState.settings.showScrollbar) {
-                            val isInternalRoot = directoryModePath == internalRoot
-                            val hasFirstDateHeader = dateSections.firstOrNull()?.label != null
-                            val listScrollbarTop = if (hasFirstDateHeader) 44.dp else 6.dp
-                            val dateBubbleFmt = remember { SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()) }
-                            FastScrollbar(
-                                state = listState,
-                                itemCount = uiState.sortedItems.size,
-                                contentPadding = PaddingValues(top = listScrollbarTop, bottom = bottomPadding + 44.dp),
-                                labelForIndex = { idx ->
-                                    val entry = uiState.sortedItems.getOrNull(idx)
-                                    if (isInternalRoot) {
-                                        entry?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: ""
-                                    } else {
-                                        val ms = entry?.lastModifiedMs ?: 0L
-                                        if (ms > 0L) dateBubbleFmt.format(Date(ms)) else ""
-                                    }
-                                }
-                            )
-                        }
                         }
                     }
 
                     else -> {
-                        val isCategoryMode = uiState.mode is FolderMode.Category || uiState.mode is FolderMode.Recent
-                        val isDateSort = uiState.settings.sortBy == SortField.DATE_MODIFIED ||
-                            uiState.settings.sortBy == SortField.DATE_OLDEST
-                        val dateSections = remember(
-                            uiState.sortedItems,
-                            isDateSort,
-                            uiState.settings.foldersFirst
-                        ) {
-                            if (isDateSort) {
-                                groupItemsByDate(
-                                    items = uiState.sortedItems,
-                                    foldersFirst = uiState.settings.foldersFirst
-                                )
-                            } else {
-                                listOf(DateSection(key = "all", label = null, items = uiState.sortedItems))
-                            }
-                        }
-                        Box(modifier = Modifier.fillMaxSize()) {
-                        LazyVerticalGrid(
-                            columns = if (isLandscape) GridCells.Adaptive(minSize = 160.dp) else GridCells.Fixed(2),
-                            state = gridState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .autoHideBottomBarOnScroll(
-                                    enabled = uiState.settings.autoHideBottomBar,
-                                    canScrollForward = { gridState.canScrollForward }
-                                ),
-                            contentPadding = PaddingValues(
-                                start = 18.dp,
-                                end = 18.dp,
-                                top = 6.dp,
-                                bottom = bottomPadding
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            dateSections.forEach { section ->
-                                val sectionLabel = section.label
-                                if (sectionLabel != null) {
-                                    item(
-                                        key = "hdr_${section.key}",
-                                        span = { GridItemSpan(maxLineSpan) },
-                                        contentType = "date_header"
-                                    ) {
-                                        val allSectionSelected = section.items.isNotEmpty() &&
-                                            section.items.all { it.path in uiState.selectedPaths }
-                                        DateSectionHeader(
-                                            label = sectionLabel,
-                                            isSelectionMode = isSelectionMode,
-                                            allSelected = allSectionSelected,
-                                            onToggleSelectAll = {
-                                                haptics.selectionTick()
-                                                onToggleGroupSelection(section.items)
-                                            }
-                                        )
-                                    }
-                                }
-                                items(
-                                    items = section.items,
-                                    key = { it.path },
-                                    contentType = { it.isDirectory }
-                                ) { item ->
-                                    val displayTitle = FileFormatters.displayName(
-                                        rawName = item.name,
-                                        isDirectory = item.isDirectory,
-                                        showExtensions = uiState.settings.showFileExtensions
-                                    )
-                                    val subtitle = formatFolderRowSubtitle(
-                                        item = item,
-                                        sortBy = uiState.settings.sortBy,
-                                        showParentName = isCategoryMode,
-                                        numberFormat = numberFormat
-                                    )
-                                    val isSelected = item.path in uiState.selectedPaths
-
-                                    FileGridCard(
-                                        item = item,
-                                        title = displayTitle,
-                                        subtitle = subtitle,
-                                        isSelected = isSelected,
-                                        isSelectionMode = isSelectionMode,
-                                        onClick = {
-                                            if (isSelectionMode) {
-                                                haptics.selectionTick()
-                                                onToggleSelection(item)
-                                            } else if (item.isDirectory) {
-                                                onNavigateToDirectory(item.path)
-                                            } else {
-                                                if (item.category == com.example.files.domain.model.FileCategory.IMAGES ||
-                                                    item.category == com.example.files.domain.model.FileCategory.VIDEOS ||
-                                                    item.category == com.example.files.domain.model.FileCategory.AUDIO
-                                                ) {
-                                                    val mediaSiblings = uiState.sortedItems.filter {
-                                                        !it.isDirectory && it.category == item.category
-                                                    }
-                                                    com.example.files.feature.fileops.MediaViewerQueue.setQueue(mediaSiblings)
-                                                }
-                                                fileActionCallbacks.onOpenItem(item)
-                                            }
-                                        },
-                                        onLongClick = {
-                                            if (!isSelectionMode) {
-                                                haptics.longPressStart()
-                                                onEnterSelection(item)
-                                            } else {
-                                                haptics.selectionTick()
-                                                onToggleSelection(item)
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-
-                            item(
-                                key = "grid_footer_count",
-                                span = { GridItemSpan(maxLineSpan) }
-                            ) {
-                                ShowingCountFooter(
-                                    shownCount = uiState.sortedItems.size,
-                                    totalCount = uiState.visibleTotalCount,
-                                    numberFormat = numberFormat
-                                )
-                            }
-                        }
-                        if (uiState.settings.showScrollbar) {
-                            val isInternalRoot = directoryModePath == internalRoot
-                            val hasFirstDateHeader = dateSections.firstOrNull()?.label != null
-                            val gridScrollbarTop = if (hasFirstDateHeader) 44.dp else 6.dp
-                            val dateBubbleFmt = remember { SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()) }
-                            FastScrollbar(
-                                state = gridState,
-                                itemCount = uiState.sortedItems.size,
-                                columns = if (isLandscape) 3 else 2,
-                                contentPadding = PaddingValues(top = gridScrollbarTop, bottom = bottomPadding + 44.dp),
-                                labelForIndex = { idx ->
-                                    val entry = uiState.sortedItems.getOrNull(idx)
-                                    if (isInternalRoot) {
-                                        entry?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: ""
-                                    } else {
-                                        val ms = entry?.lastModifiedMs ?: 0L
-                                        if (ms > 0L) dateBubbleFmt.format(Date(ms)) else ""
-                                    }
-                                }
-                            )
-                        }
-                        }
+                        val listTopPadding = if (breadcrumbs.isNotEmpty() || showCategoryFolderChips) 2.dp else 6.dp
+                        FolderItemsBody(
+                            pageItems = uiState.sortedItems,
+                            totalCountForPage = uiState.visibleTotalCount,
+                            uiState = uiState,
+                            isGrid = isGrid,
+                            isLandscape = isLandscape,
+                            isSelectionMode = isSelectionMode,
+                            listState = listState,
+                            gridState = gridState,
+                            topPadding = listTopPadding,
+                            bottomPadding = bottomPadding,
+                            directoryModePath = directoryModePath,
+                            internalRoot = internalRoot,
+                            numberFormat = numberFormat,
+                            fileActionCallbacks = fileActionCallbacks,
+                            onNavigateToDirectory = onNavigateToDirectory,
+                            onEnterSelection = onEnterSelection,
+                            onToggleSelection = onToggleSelection,
+                            onToggleGroupSelection = onToggleGroupSelection
+                        )
                     }
                 }
                 }
@@ -904,12 +762,17 @@ fun FolderScreen(
                 onClearSelection()
             }
         }
+        val setSelectionBarVisible = com.example.files.core.designsystem.LocalSetSelectionBarVisible.current
+        DisposableEffect(isSelectionMode) {
+            setSelectionBarVisible(isSelectionMode)
+            onDispose { setSelectionBarVisible(false) }
+        }
         val isMiniPlayerVisible = LocalMiniPlayerVisible.current
         val selectionBarBottomPadding by androidx.compose.animation.core.animateDpAsState(
             targetValue = when {
-                isLandscape -> 16.dp
+                isLandscape -> 14.dp
                 isMiniPlayerVisible -> 96.dp
-                else -> 16.dp
+                else -> 14.dp
             },
             label = "selectionBarBottomPadding"
         )
@@ -937,69 +800,43 @@ fun FolderScreen(
                     listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.16f))
                 }
             )
-            Row(
-                modifier = Modifier
-                    .wrapContentWidth()
-                    .widthIn(max = 412.dp)
-                    .height(58.dp)
-                    .m3ExpressivePillBackdrop(
-                        shape = CircleShape,
-                        backdrop = listBackdrop
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            val deleteAction = displaySelectionActions.firstOrNull { it.isDestructive }
+            val pillActions = displaySelectionActions.filterNot { it.isDestructive }
+            com.example.files.core.designsystem.component.FilesFloatingSelectionToolbar(
+                onDelete = deleteAction?.onClick
             ) {
-                displaySelectionActions.forEach { act ->
-                    Column(
-                        modifier = Modifier
-                            .pressScale(targetScale = 0.94f)
-                            .width(62.dp)
-                            .height(46.dp)
-                            .clip(FilesShapes.Pill)
-                            .clickable(role = Role.Button, onClick = act.onClick),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = act.icon,
-                            contentDescription = act.label,
-                            tint = if (act.isDestructive) colors.danger else colors.ink,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = act.label,
-                            style = FilesTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (act.isDestructive) colors.danger else colors.ink,
-                            maxLines = 1
-                        )
+                val hasMore = displaySelectionMoreActions.isNotEmpty()
+                val totalButtons = pillActions.size + if (hasMore) 1 else 0
+                pillActions.forEachIndexed { idx, act ->
+                    val pos = when {
+                        totalButtons <= 1 -> com.example.files.core.designsystem.component.TopBarActionPosition.SINGLE
+                        idx == 0 -> com.example.files.core.designsystem.component.TopBarActionPosition.FIRST
+                        idx == totalButtons - 1 -> com.example.files.core.designsystem.component.TopBarActionPosition.LAST
+                        else -> com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE
                     }
+                    com.example.files.core.designsystem.component.FilesFloatingSelectionAction(
+                        icon = act.icon,
+                        label = act.label,
+                        tint = colors.ink,
+                        isDestructive = false,
+                        position = pos,
+                        onClick = act.onClick
+                    )
                 }
-                if (displaySelectionMoreActions.isNotEmpty()) {
+                if (hasMore) {
+                    val morePos = if (totalButtons <= 1) {
+                        com.example.files.core.designsystem.component.TopBarActionPosition.SINGLE
+                    } else {
+                        com.example.files.core.designsystem.component.TopBarActionPosition.LAST
+                    }
                     Box(modifier = Modifier.wrapContentWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .pressScale(targetScale = 0.94f)
-                                .width(62.dp)
-                                .height(46.dp)
-                                .clip(FilesShapes.Pill)
-                                .clickable(role = Role.Button) { moreSelectionMenuExpanded = true },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = FilesIcons.MoreVertical,
-                                contentDescription = stringResource(R.string.cd_more_options),
-                                tint = colors.ink,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "More",
-                                style = FilesTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.ink,
-                                maxLines = 1
-                            )
-                        }
+                        com.example.files.core.designsystem.component.FilesFloatingSelectionAction(
+                            icon = FilesIcons.MoreVertical,
+                            label = "More",
+                            tint = colors.ink,
+                            position = morePos,
+                            onClick = { moreSelectionMenuExpanded = true }
+                        )
                         FilesAnchoredPopupMenu(
                             expanded = moreSelectionMenuExpanded,
                             onDismissRequest = { moreSelectionMenuExpanded = false },
@@ -1012,6 +849,12 @@ fun FolderScreen(
 
         val dirPathForCreate = (uiState.mode as? FolderMode.Directory)?.path
         var createPillExpanded by remember(dirPathForCreate) { mutableStateOf(false) }
+        val setCreatePillExpanded = com.example.files.core.designsystem.LocalSetCreatePillExpanded.current
+        val isMusicPillExpanded = com.example.files.core.designsystem.LocalMusicPillExpanded.current
+        DisposableEffect(createPillExpanded) {
+            setCreatePillExpanded(createPillExpanded)
+            onDispose { setCreatePillExpanded(false) }
+        }
         LaunchedEffect(isSelectionMode) {
             if (isSelectionMode) createPillExpanded = false
         }
@@ -1049,7 +892,9 @@ fun FolderScreen(
                                 .pressScale(targetScale = 0.92f)
                                 .size(56.dp)
                                 .clip(CircleShape)
-                                .clickable(role = Role.Button) { createPillExpanded = true },
+                                .clickable(enabled = !isMusicPillExpanded, role = Role.Button) {
+                                    if (!isMusicPillExpanded) createPillExpanded = true
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -1089,7 +934,7 @@ fun FolderScreen(
                                 )
                                 Text(
                                     text = "New folder",
-                                    style = FilesTypography.labelLarge.copy(fontSize = 13.sp),
+                                    style = FilesTypography.emphasized.labelLarge.copy(fontSize = 13.sp),
                                     color = colors.accentInk,
                                     maxLines = 1
                                 )
@@ -1166,6 +1011,351 @@ fun FolderScreen(
 }
 
 @Composable
+private fun FolderItemsBody(
+    pageItems: List<FileItem>,
+    totalCountForPage: Int,
+    uiState: FolderUiState,
+    isGrid: Boolean,
+    isLandscape: Boolean,
+    isSelectionMode: Boolean,
+    listState: LazyListState,
+    gridState: LazyGridState,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    directoryModePath: String?,
+    internalRoot: String,
+    numberFormat: NumberFormat,
+    fileActionCallbacks: FileActionCallbacks,
+    onNavigateToDirectory: (String) -> Unit,
+    onEnterSelection: (FileItem) -> Unit,
+    onToggleSelection: (FileItem) -> Unit,
+    onToggleGroupSelection: (List<FileItem>) -> Unit
+) {
+    val colors = FilesTheme.colors
+    val haptics = rememberHaptics()
+    if (pageItems.isEmpty()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
+            if (uiState.isSearchOpen && uiState.inScreenQuery.isNotBlank()) {
+                FilesEmptyState(
+                    icon = FilesIcons.Search,
+                    title = stringResource(R.string.search_no_results),
+                    subtitle = "Nothing matches “${uiState.inScreenQuery.trim()}”."
+                )
+            } else {
+                when (val m = uiState.mode) {
+                    is FolderMode.Category -> FilesEmptyState(
+                        icon = FilesIcons.iconForCategory(m.category),
+                        title = stringResource(R.string.cat_empty_title),
+                        subtitle = stringResource(R.string.cat_empty_body)
+                    )
+                    FolderMode.Recent -> FilesEmptyState(
+                        icon = FilesIcons.ClockRecent,
+                        title = stringResource(R.string.home_recent_empty_title),
+                        subtitle = stringResource(R.string.home_recent_empty_body)
+                    )
+                    else -> FilesEmptyState(
+                        icon = FilesIcons.Folder,
+                        title = stringResource(R.string.folder_empty_title),
+                        subtitle = stringResource(R.string.folder_empty_body)
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val isCategoryMode = uiState.mode is FolderMode.Category || uiState.mode is FolderMode.Recent
+    val isDateSort = uiState.settings.sortBy == SortField.DATE_MODIFIED ||
+        uiState.settings.sortBy == SortField.DATE_OLDEST
+    val dateSections = remember(pageItems, isDateSort, uiState.settings.foldersFirst) {
+        if (isDateSort) {
+            groupItemsByDate(items = pageItems, foldersFirst = uiState.settings.foldersFirst)
+        } else {
+            listOf(DateSection(key = "all", label = null, items = pageItems))
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!isGrid) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .autoHideBottomBarOnScroll(
+                        enabled = uiState.settings.autoHideBottomBar,
+                        canScrollForward = { listState.canScrollForward }
+                    ),
+                contentPadding = PaddingValues(
+                    start = 18.dp,
+                    end = 18.dp,
+                    top = topPadding,
+                    bottom = bottomPadding
+                )
+            ) {
+                dateSections.forEachIndexed { sectionIndex, section ->
+                    val sectionLabel = section.label
+                    if (sectionLabel != null) {
+                        item(key = "hdr_${section.key}", contentType = "date_header") {
+                            val allSectionSelected = section.items.isNotEmpty() &&
+                                section.items.all { it.path in uiState.selectedPaths }
+                            DateSectionHeader(
+                                label = sectionLabel,
+                                isFirstSection = sectionIndex == 0,
+                                isSelectionMode = isSelectionMode,
+                                allSelected = allSectionSelected,
+                                onToggleSelectAll = {
+                                    haptics.selectionTick()
+                                    onToggleGroupSelection(section.items)
+                                }
+                            )
+                        }
+                    }
+                    val sectionTotal = section.items.size
+                    itemsIndexed(
+                        items = section.items,
+                        key = { _, item -> item.path },
+                        contentType = { _, item -> item.isDirectory }
+                    ) { index, item ->
+                        val displayTitle = FileFormatters.displayName(
+                            rawName = item.name,
+                            isDirectory = item.isDirectory,
+                            showExtensions = uiState.settings.showFileExtensions
+                        )
+                        val subtitle = formatFolderRowSubtitle(
+                            item = item,
+                            sortBy = uiState.settings.sortBy,
+                            showParentName = isCategoryMode,
+                            numberFormat = numberFormat
+                        )
+                        val isSelected = item.path in uiState.selectedPaths
+                        val rowMenu = if (isSelectionMode) {
+                            emptyList()
+                        } else {
+                            FileMenuBuilder.buildRowMenuActions(
+                                item = item,
+                                isBookmarked = item.path in uiState.favoritePaths,
+                                clipboard = uiState.clipboard,
+                                canPasteIntoFolder = item.isDirectory,
+                                callbacks = fileActionCallbacks
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .folderListCardItem(
+                                    index = index,
+                                    totalCount = sectionTotal,
+                                    surfaceColor = if (colors.isDark) colors.track else colors.surface,
+                                    borderColor = colors.line
+                                )
+                        ) {
+                            FileListRow(
+                                item = item,
+                                title = displayTitle,
+                                subtitle = subtitle,
+                                showDivider = false,
+                                isSelected = isSelected,
+                                isSelectionMode = isSelectionMode,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        haptics.selectionTick()
+                                        onToggleSelection(item)
+                                    } else if (item.isDirectory) {
+                                        onNavigateToDirectory(item.path)
+                                    } else {
+                                        if (item.category == com.example.files.domain.model.FileCategory.IMAGES ||
+                                            item.category == com.example.files.domain.model.FileCategory.VIDEOS ||
+                                            item.category == com.example.files.domain.model.FileCategory.AUDIO
+                                        ) {
+                                            val mediaSiblings = pageItems.filter {
+                                                !it.isDirectory && it.category == item.category
+                                            }
+                                            com.example.files.feature.fileops.MediaViewerQueue.setQueue(mediaSiblings)
+                                        }
+                                        fileActionCallbacks.onOpenItem(item)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!isSelectionMode) {
+                                        haptics.longPressStart()
+                                        onEnterSelection(item)
+                                    } else {
+                                        haptics.selectionTick()
+                                        onToggleSelection(item)
+                                    }
+                                },
+                                menuActions = rowMenu
+                            )
+                        }
+                    }
+                }
+
+                item(key = "folder_footer_count") {
+                    ShowingCountFooter(
+                        shownCount = pageItems.size,
+                        totalCount = totalCountForPage,
+                        numberFormat = numberFormat
+                    )
+                }
+            }
+            if (uiState.settings.showScrollbar) {
+                val isInternalRoot = directoryModePath == internalRoot
+                val hasFirstDateHeader = dateSections.firstOrNull()?.label != null
+                val listScrollbarTop = if (hasFirstDateHeader) 44.dp else 6.dp
+                val dateBubbleFmt = remember { SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()) }
+                FastScrollbar(
+                    state = listState,
+                    itemCount = pageItems.size,
+                    contentPadding = PaddingValues(top = listScrollbarTop, bottom = bottomPadding + 44.dp),
+                    labelForIndex = { idx ->
+                        val entry = pageItems.getOrNull(idx)
+                        if (isInternalRoot) {
+                            entry?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: ""
+                        } else {
+                            val ms = entry?.lastModifiedMs ?: 0L
+                            if (ms > 0L) dateBubbleFmt.format(Date(ms)) else ""
+                        }
+                    }
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = if (isLandscape) GridCells.Adaptive(minSize = 160.dp) else GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .autoHideBottomBarOnScroll(
+                        enabled = uiState.settings.autoHideBottomBar,
+                        canScrollForward = { gridState.canScrollForward }
+                    ),
+                contentPadding = PaddingValues(
+                    start = 18.dp,
+                    end = 18.dp,
+                    top = 6.dp,
+                    bottom = bottomPadding
+                ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                dateSections.forEach { section ->
+                    val sectionLabel = section.label
+                    if (sectionLabel != null) {
+                        item(
+                            key = "hdr_${section.key}",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "date_header"
+                        ) {
+                            val allSectionSelected = section.items.isNotEmpty() &&
+                                section.items.all { it.path in uiState.selectedPaths }
+                            DateSectionHeader(
+                                label = sectionLabel,
+                                isSelectionMode = isSelectionMode,
+                                allSelected = allSectionSelected,
+                                onToggleSelectAll = {
+                                    haptics.selectionTick()
+                                    onToggleGroupSelection(section.items)
+                                }
+                            )
+                        }
+                    }
+                    items(
+                        items = section.items,
+                        key = { it.path },
+                        contentType = { it.isDirectory }
+                    ) { item ->
+                        val displayTitle = FileFormatters.displayName(
+                            rawName = item.name,
+                            isDirectory = item.isDirectory,
+                            showExtensions = uiState.settings.showFileExtensions
+                        )
+                        val subtitle = formatFolderRowSubtitle(
+                            item = item,
+                            sortBy = uiState.settings.sortBy,
+                            showParentName = isCategoryMode,
+                            numberFormat = numberFormat
+                        )
+                        val isSelected = item.path in uiState.selectedPaths
+
+                        FileGridCard(
+                            item = item,
+                            title = displayTitle,
+                            subtitle = subtitle,
+                            isSelected = isSelected,
+                            isSelectionMode = isSelectionMode,
+                            onClick = {
+                                if (isSelectionMode) {
+                                    haptics.selectionTick()
+                                    onToggleSelection(item)
+                                } else if (item.isDirectory) {
+                                    onNavigateToDirectory(item.path)
+                                } else {
+                                    if (item.category == com.example.files.domain.model.FileCategory.IMAGES ||
+                                        item.category == com.example.files.domain.model.FileCategory.VIDEOS ||
+                                        item.category == com.example.files.domain.model.FileCategory.AUDIO
+                                    ) {
+                                        val mediaSiblings = pageItems.filter {
+                                            !it.isDirectory && it.category == item.category
+                                        }
+                                        com.example.files.feature.fileops.MediaViewerQueue.setQueue(mediaSiblings)
+                                    }
+                                    fileActionCallbacks.onOpenItem(item)
+                                }
+                            },
+                            onLongClick = {
+                                if (!isSelectionMode) {
+                                    haptics.longPressStart()
+                                    onEnterSelection(item)
+                                } else {
+                                    haptics.selectionTick()
+                                    onToggleSelection(item)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                item(
+                    key = "grid_footer_count",
+                    span = { GridItemSpan(maxLineSpan) }
+                ) {
+                    ShowingCountFooter(
+                        shownCount = pageItems.size,
+                        totalCount = totalCountForPage,
+                        numberFormat = numberFormat
+                    )
+                }
+            }
+            if (uiState.settings.showScrollbar) {
+                val isInternalRoot = directoryModePath == internalRoot
+                val hasFirstDateHeader = dateSections.firstOrNull()?.label != null
+                val gridScrollbarTop = if (hasFirstDateHeader) 44.dp else 6.dp
+                val dateBubbleFmt = remember { SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()) }
+                FastScrollbar(
+                    state = gridState,
+                    itemCount = pageItems.size,
+                    columns = if (isLandscape) 3 else 2,
+                    contentPadding = PaddingValues(top = gridScrollbarTop, bottom = bottomPadding + 44.dp),
+                    labelForIndex = { idx ->
+                        val entry = pageItems.getOrNull(idx)
+                        if (isInternalRoot) {
+                            entry?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: ""
+                        } else {
+                            val ms = entry?.lastModifiedMs ?: 0L
+                            if (ms > 0L) dateBubbleFmt.format(Date(ms)) else ""
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ShowingCountFooter(
     shownCount: Int,
     totalCount: Int,
@@ -1202,10 +1392,7 @@ private fun buildBreadcrumbs(
 ): List<BreadcrumbCrumb> {
     return when (mode) {
         null -> emptyList()
-        is FolderMode.Category -> listOf(
-            BreadcrumbCrumb(label = "Home", isCurrent = false, onClick = onNavigateHome),
-            BreadcrumbCrumb(label = mode.category.displayName, isCurrent = true, onClick = {})
-        )
+        is FolderMode.Category -> emptyList()
 
         FolderMode.Recent -> listOf(
             BreadcrumbCrumb(label = "Home", isCurrent = false, onClick = onNavigateHome),
@@ -1440,9 +1627,12 @@ private fun DateSectionHeader(
                 .size(28.dp)
                 .then(
                     if (isSelectionMode) {
-                        Modifier
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onToggleSelectAll)
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onToggleSelectAll
+                        )
                     } else {
                         Modifier
                     }

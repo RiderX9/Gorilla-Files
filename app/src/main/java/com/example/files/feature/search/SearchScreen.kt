@@ -173,16 +173,16 @@ fun SearchScreen(
             modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)
         )
 
-        // Elevated MD3 Search Bar Pill (no outer border)
+        // Elevated MD3 56dp Search Bar Pill (no outer border)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 12.dp)
-                .height(52.dp)
+                .height(56.dp)
                 .m3Card(
                     shape = FilesShapes.Pill,
-                    elevation = 3.dp,
+                    elevation = 2.dp,
                     containerColor = if (colors.isDark) colors.track else colors.surface
                 )
                 .padding(horizontal = 18.dp),
@@ -259,12 +259,14 @@ fun SearchScreen(
         }
 
         AnimatedVisibility(visible = uiState.isIndexing) {
-            LinearProgressIndicator(
+            com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp),
+                    .padding(horizontal = 18.dp),
                 color = colors.accent,
-                trackColor = colors.line
+                trackColor = colors.line,
+                strokeWidth = 3.dp,
+                waveAmplitude = 2.dp
             )
         }
 
@@ -411,6 +413,7 @@ fun SearchScreen(
                         FilesFilterChip(
                             label = label,
                             selected = uiState.selectedCategory == cat,
+                            showBorder = false,
                             onClick = { onSelectCategory(cat) }
                         )
                     }
@@ -445,10 +448,16 @@ fun SearchScreen(
                             highlightSearchMatch(item.name, uiState.query, colors.accent)
                         }
 
+                        val parentLabel = item.parentDisplayName.ifBlank { item.parentPath }
+                        val resultSubtitle = if (item.isDirectory) {
+                            "Folder · $parentLabel"
+                        } else {
+                            "${FileFormatters.formatBytes(item.sizeBytes)} · $parentLabel"
+                        }
                         FileListRow(
                             item = item,
                             title = item.name,
-                            subtitle = "${FileFormatters.formatBytes(item.sizeBytes)} · ${item.parentDisplayName.ifBlank { item.parentPath }}",
+                            subtitle = resultSubtitle,
                             showDivider = false,
                             highlightedTitle = highlightedTitle,
                             onClick = {
@@ -649,15 +658,22 @@ private fun RecentSearchesChipRow(
                 ),
                 color = colors.mute
             )
-            Text(
-                text = "Clear",
-                style = FilesTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.accent,
+            val clearPillBg = if (colors.isDark) colors.track else colors.surface
+            Box(
                 modifier = Modifier
+                    .pressScale(0.94f)
                     .clip(FilesShapes.Pill)
-                    .clickable(onClick = onClear)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
+                    .background(clearPillBg)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClear)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Clear",
+                    style = FilesTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.seeAllAccent
+                )
+            }
         }
         Row(
             modifier = Modifier
@@ -669,14 +685,12 @@ private fun RecentSearchesChipRow(
             searches.forEach { search ->
                 androidx.compose.runtime.key(search) {
                     val interactionSource = remember { MutableInteractionSource() }
+                    val pillBg = if (colors.isDark) colors.track else colors.surface
                     Row(
                         modifier = Modifier
                             .pressScale(0.94f)
-                            .m3Card(
-                                shape = RoundedCornerShape(18.dp),
-                                elevation = 2.dp,
-                                containerColor = if (colors.isDark) colors.track else colors.surface
-                            )
+                            .clip(FilesShapes.Pill)
+                            .background(pillBg)
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = LocalIndication.current

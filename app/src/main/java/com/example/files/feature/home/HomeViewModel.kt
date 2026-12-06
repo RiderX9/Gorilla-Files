@@ -12,6 +12,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.example.files.core.common.DispatcherProvider
 import com.example.files.core.common.FileFormatters
 import com.example.files.core.common.PermissionHelper
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -130,10 +133,10 @@ class HomeViewModel @Inject constructor(
     )
 
     private val storageSnapshotFlow = combine(
-        storageRepository.observeStorageBreakdown(),
-        storageRepository.observeCategoryCounts(),
+        storageRepository.observeStorageBreakdown().onStart { emit(StorageBreakdown()) },
+        storageRepository.observeCategoryCounts().onStart { emit(emptyMap()) },
         storageRepository.observeRecentFiles(limit = 30),
-        appsRepository.observeInstalledApps()
+        appsRepository.observeInstalledApps().onStart { emit(emptyList()) }
     ) { breakdown, counts, recents, installedApps ->
         StorageSnapshot(
             breakdown = breakdown,
@@ -170,11 +173,11 @@ class HomeViewModel @Inject constructor(
     )
 
     private val utilitiesSnapshotFlow = combine(
-        trashRepository.observeTrashItems(),
-        vaultRepository.observeVaultItems(),
+        trashRepository.observeTrashItems().onStart { emit(emptyList()) },
+        vaultRepository.observeVaultItems().onStart { emit(emptyList()) },
         vaultRepository.isVaultUnlocked,
         cleanerRepository.scanState,
-        appsRepository.observeApkFiles()
+        appsRepository.observeApkFiles().onStart { emit(emptyList()) }
     ) { trashItems, vaultItems, vaultUnlocked, scanState, apkFiles ->
         UtilitiesSnapshot(
             trashCount = trashItems.size,
@@ -229,6 +232,18 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch(dispatcherProvider.io) {
+            runCatching {
+                val recent = storageRepository.observeRecentFiles(limit = 8).first()
+                recent.forEach { item ->
+                    val req = ImageRequest.Builder(context)
+                        .data(item)
+                        .size(480, 480)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                    context.imageLoader.enqueue(req)
+                }
+            }
             ensureRootVerifiedIfEnabled()
             val snapshot = readMemorySnapshot()
             _memory.value = snapshot

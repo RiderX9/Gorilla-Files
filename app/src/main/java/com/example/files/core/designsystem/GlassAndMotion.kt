@@ -50,27 +50,50 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+/**
+ * Material 3 Expressive motion physics scheme using official ExpressiveMotionTokens
+ * (spatial specs allow subtle overshoot/bounce; effects specs settle without overshoot).
+ */
+object FilesMotionScheme {
+    fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.6f, stiffness = 800f)
+
+    fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.8f, stiffness = 380f)
+
+    fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.8f, stiffness = 200f)
+
+    fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 1.0f, stiffness = 3800f)
+
+    fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 1.0f, stiffness = 1600f)
+
+    fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 1.0f, stiffness = 800f)
+}
+
+val LocalFilesMotionScheme = staticCompositionLocalOf { FilesMotionScheme }
+
 object FilesMotion {
     /** Exact prototype cubic-bezier(.2, .8, .2, 1) */
     val PrototypeEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
     val StandardEasing = CubicBezierEasing(0.4f, 0.0f, 0.2f, 1f)
 
-    fun <T> heroSpec(reducedMotion: Boolean) =
-        if (reducedMotion) tween<T>(0) else tween<T>(durationMillis = 450, easing = PrototypeEasing)
+    fun <T> heroSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) tween(0) else FilesMotionScheme.slowSpatialSpec()
 
-    fun <T> fhInSpec(reducedMotion: Boolean) =
-        if (reducedMotion) tween<T>(0) else tween<T>(durationMillis = 450, easing = PrototypeEasing)
+    fun <T> fhInSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) tween(0) else FilesMotionScheme.defaultSpatialSpec()
 
-    fun <T> searchBarSpec(reducedMotion: Boolean) =
-        if (reducedMotion) tween<T>(0) else tween<T>(durationMillis = 300, easing = PrototypeEasing)
+    fun <T> searchBarSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) tween(0) else FilesMotionScheme.fastSpatialSpec()
 
-    fun <T> stickyBarSpec(reducedMotion: Boolean) =
-        if (reducedMotion) tween<T>(0) else tween<T>(durationMillis = 200)
+    fun <T> stickyBarSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) tween(0) else FilesMotionScheme.fastEffectsSpec()
 
-    fun <T> snappySpring() = spring<T>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow
-    )
+    fun <T> snappySpring() = FilesMotionScheme.fastSpatialSpec<T>()
 
     fun <T> bouncyCheckSpring() = spring<T>(
         dampingRatio = Spring.DampingRatioMediumBouncy,

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -316,6 +317,7 @@ fun TrashScreen(
             TopBarActionIconButton(
                 icon = FilesIcons.Sort,
                 contentDescription = stringResource(R.string.cd_sort),
+                position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                 onClick = { sortSheetOpen = true }
             )
             TopBarActionIconButton(
@@ -323,12 +325,14 @@ fun TrashScreen(
                 contentDescription = stringResource(
                     if (isGrid) R.string.cd_switch_list else R.string.cd_switch_grid
                 ),
+                position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                 onClick = onToggleViewMode
             )
             Box {
                 TopBarActionIconButton(
                     icon = FilesIcons.MoreVertical,
                     contentDescription = stringResource(R.string.cd_more_options),
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                     onClick = { moreMenuExpanded = true }
                 )
                 FilesAnchoredPopupMenu(
@@ -562,66 +566,61 @@ fun TrashScreen(
         val selectedFileItems = remember(selectedTrashItems) {
             selectedTrashItems.map { it.toFileItem() }
         }
+        val setSelectionBarVisible = com.example.files.core.designsystem.LocalSetSelectionBarVisible.current
+        DisposableEffect(isSelectionMode) {
+            setSelectionBarVisible(isSelectionMode)
+            onDispose { setSelectionBarVisible(false) }
+        }
         var moreSelectionMenuExpanded by remember { mutableStateOf(false) }
 
         androidx.compose.animation.AnimatedVisibility(
             visible = isSelectionMode,
             enter = androidx.compose.animation.slideInVertically(
-                initialOffsetY = { it * 2 },
+                initialOffsetY = { it },
                 animationSpec = androidx.compose.animation.core.spring(
                     dampingRatio = 0.85f,
                     stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
                 )
             ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
             exit = androidx.compose.animation.slideOutVertically(
-                targetOffsetY = { it * 2 },
-                animationSpec = androidx.compose.animation.core.tween(220)
-            ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+                targetOffsetY = { it },
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.85f,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                )
+            ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .wrapContentWidth()
-                    .widthIn(max = 412.dp)
-                    .height(58.dp)
-                    .m3ExpressivePillBackdrop(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        backdrop = listBackdrop
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            com.example.files.core.designsystem.component.FilesFloatingSelectionToolbar(
+                onDelete = { onRequestDeleteForever(uiState.selectedIds.toList()) }
             ) {
                 TrashSelectionBarAction(
                     icon = FilesIcons.Share,
                     label = stringResource(R.string.action_share),
                     tint = colors.ink,
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                     onClick = { onShare(selectedFileItems) }
                 )
                 TrashSelectionBarAction(
                     icon = FilesIcons.RestoreFromTrash,
                     label = "Restore",
                     tint = colors.ink,
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                     onClick = {
                         val ids = uiState.selectedIds.toList()
                         onClearSelection()
                         onRestoreItems(ids)
                     }
                 )
-                TrashSelectionBarAction(
-                    icon = FilesIcons.Trash,
-                    label = stringResource(R.string.action_delete),
-                    tint = colors.danger,
-                    onClick = { onRequestDeleteForever(uiState.selectedIds.toList()) }
-                )
                 Box(modifier = Modifier.wrapContentWidth()) {
                     TrashSelectionBarAction(
                         icon = FilesIcons.MoreVertical,
                         label = "More",
                         tint = colors.ink,
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                         onClick = { moreSelectionMenuExpanded = true }
                     )
                     val moreActions = buildList {
@@ -854,28 +853,16 @@ private fun TrashSelectionBarAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     tint: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isDestructive: Boolean = false,
+    position: com.example.files.core.designsystem.component.TopBarActionPosition = com.example.files.core.designsystem.component.TopBarActionPosition.SINGLE
 ) {
-    Column(
-        modifier = Modifier
-            .pressScale(targetScale = 0.94f)
-            .clip(FilesShapes.Pill)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(19.dp)
-        )
-        Text(
-            text = label,
-            style = FilesTypography.labelSmall.copy(fontSize = 10.sp),
-            color = tint,
-            maxLines = 1
-        )
-    }
+    com.example.files.core.designsystem.component.FilesFloatingSelectionAction(
+        icon = icon,
+        label = label,
+        tint = tint,
+        isDestructive = isDestructive,
+        position = position,
+        onClick = onClick
+    )
 }

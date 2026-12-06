@@ -51,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -192,6 +193,12 @@ fun RootExplorerScreen(
     var createMode by remember { mutableStateOf<Boolean?>(null) } // true = folder, false = file
     var createInput by remember { mutableStateOf(TextFieldValue("")) }
     var createPillExpanded by remember(uiState.currentPath) { mutableStateOf(false) }
+    val setCreatePillExpanded = com.example.files.core.designsystem.LocalSetCreatePillExpanded.current
+    val isMusicPillExpanded = com.example.files.core.designsystem.LocalMusicPillExpanded.current
+    DisposableEffect(createPillExpanded) {
+        setCreatePillExpanded(createPillExpanded)
+        onDispose { setCreatePillExpanded(false) }
+    }
 
     Box(
         modifier = modifier
@@ -217,12 +224,14 @@ fun RootExplorerScreen(
                 TopBarActionIconButton(
                     icon = FilesIcons.Sort,
                     contentDescription = stringResource(R.string.cd_sort),
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                     onClick = { sortSheetOpen = true }
                 )
 
                 TopBarActionIconButton(
                     icon = if (uiState.settings.folderView == FolderViewMode.GRID) FilesIcons.ListRows else FilesIcons.Grid,
                     contentDescription = "Toggle view",
+                    position = com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE,
                     onClick = {
                         val next = if (uiState.settings.folderView == FolderViewMode.GRID) FolderViewMode.LIST else FolderViewMode.GRID
                         onSetFolderView(next)
@@ -233,6 +242,7 @@ fun RootExplorerScreen(
                     TopBarActionIconButton(
                         icon = FilesIcons.MoreVertical,
                         contentDescription = "Menu",
+                        position = com.example.files.core.designsystem.component.TopBarActionPosition.LAST,
                         onClick = { screenMenuOpen = true }
                     )
                     FilesAnchoredPopupMenu(
@@ -335,12 +345,14 @@ fun RootExplorerScreen(
         }
 
         if (uiState.isLoading) {
-            LinearProgressIndicator(
+            com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp),
+                    .padding(horizontal = 18.dp),
                 color = colors.accent,
-                trackColor = colors.line
+                trackColor = colors.line,
+                strokeWidth = 3.dp,
+                waveAmplitude = 2.dp
             )
         }
 
@@ -503,6 +515,12 @@ fun RootExplorerScreen(
                         }
                     }
             }
+            com.example.files.core.designsystem.component.FilesRefreshSpinnerOverlay(
+                visible = uiState.isRefreshing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+            )
         }
         }
     }
@@ -537,7 +555,9 @@ fun RootExplorerScreen(
                             .pressScale(targetScale = 0.92f)
                             .size(56.dp)
                             .clip(CircleShape)
-                            .clickable(role = Role.Button) { createPillExpanded = true },
+                            .clickable(enabled = !isMusicPillExpanded, role = Role.Button) {
+                                if (!isMusicPillExpanded) createPillExpanded = true
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -550,13 +570,14 @@ fun RootExplorerScreen(
                 } else {
                     Row(
                         modifier = Modifier
-                            .height(52.dp)
-                            .padding(horizontal = 8.dp),
+                            .height(48.dp)
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
                             modifier = Modifier
+                                .pressScale(targetScale = 0.94f)
                                 .height(40.dp)
                                 .clip(FilesShapes.Pill)
                                 .clickable(role = Role.Button) {
@@ -589,6 +610,7 @@ fun RootExplorerScreen(
                         )
                         Row(
                             modifier = Modifier
+                                .pressScale(targetScale = 0.94f)
                                 .height(40.dp)
                                 .clip(FilesShapes.Pill)
                                 .clickable(role = Role.Button) {
@@ -615,6 +637,7 @@ fun RootExplorerScreen(
                         }
                         Box(
                             modifier = Modifier
+                                .pressScale(targetScale = 0.92f)
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button) { createPillExpanded = false },

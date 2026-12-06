@@ -1053,26 +1053,27 @@ private fun CategoriesGridCard(
         val count: Int,
         val icon: ImageVector,
         val tint: Color,
+        val badgeShape: androidx.compose.ui.graphics.Shape,
         val onClick: () -> Unit
     )
 
     val entries = listOf(
-        CatEntry("Images", categoryCounts[FileCategory.IMAGES] ?: 0, FilesIcons.Images, colors.c3Blue) {
+        CatEntry("Images", categoryCounts[FileCategory.IMAGES] ?: 0, FilesIcons.Images, colors.c3Blue, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 8, amplitudeFraction = 0.09f)) {
             onOpenCategory(FileCategory.IMAGES)
         },
-        CatEntry("Videos", categoryCounts[FileCategory.VIDEOS] ?: 0, FilesIcons.Videos, colors.c4Red) {
+        CatEntry("Videos", categoryCounts[FileCategory.VIDEOS] ?: 0, FilesIcons.Videos, colors.c4Red, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 4, amplitudeFraction = 0.10f, rotationDeg = 45f)) {
             onOpenCategory(FileCategory.VIDEOS)
         },
-        CatEntry("Audio", categoryCounts[FileCategory.AUDIO] ?: 0, FilesIcons.Audio, colors.c5Purple) {
+        CatEntry("Audio", categoryCounts[FileCategory.AUDIO] ?: 0, FilesIcons.Audio, colors.c5Purple, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 6, amplitudeFraction = 0.10f)) {
             onOpenCategory(FileCategory.AUDIO)
         },
-        CatEntry("Documents", categoryCounts[FileCategory.DOCUMENTS] ?: 0, FilesIcons.Documents, colors.c2Amber) {
+        CatEntry("Documents", categoryCounts[FileCategory.DOCUMENTS] ?: 0, FilesIcons.Documents, colors.c2Amber, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 4, amplitudeFraction = 0.09f)) {
             onOpenCategory(FileCategory.DOCUMENTS)
         },
-        CatEntry("Downloads", categoryCounts[FileCategory.DOWNLOADS] ?: 0, FilesIcons.Downloads, colors.c1Green) {
+        CatEntry("Downloads", categoryCounts[FileCategory.DOWNLOADS] ?: 0, FilesIcons.Downloads, colors.c1Green, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 7, amplitudeFraction = 0.09f)) {
             onOpenCategory(FileCategory.DOWNLOADS)
         },
-        CatEntry("Apps", userAppsCount, FilesIcons.Apps, colors.appsTeal, onOpenApps)
+        CatEntry("Apps", userAppsCount, FilesIcons.Apps, colors.appsTeal, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 5, amplitudeFraction = 0.09f), onOpenApps)
     )
 
     Column(
@@ -1220,19 +1221,13 @@ private fun StorageSummaryCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Internal storage",
-                        style = FilesTypography.titleSmall.copy(
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
+                        style = FilesTypography.emphasized.titleMedium,
                         color = colors.ink,
                         maxLines = 1
                     )
                     Text(
                         text = "$pct% used",
-                        style = FilesTypography.bodySmall.copy(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
+                        style = FilesTypography.emphasized.bodySmall,
                         color = colors.accent,
                         maxLines = 1
                     )
@@ -1364,17 +1359,18 @@ private fun UtilitiesGrid(
         val title: String,
         val icon: ImageVector,
         val tint: Color,
+        val badgeShape: androidx.compose.ui.graphics.Shape,
         val onClick: () -> Unit
     )
 
     val tiles = buildList {
-        add(UtilTile("Favorites", FilesIcons.StarFilled, colors.c2Amber, onOpenFavorites))
-        add(UtilTile("Recycle bin", FilesIcons.Trash, colors.danger, onOpenTrash))
+        add(UtilTile("Favorites", FilesIcons.StarFilled, colors.c2Amber, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 8, amplitudeFraction = 0.09f), onOpenFavorites))
+        add(UtilTile("Recycle bin", FilesIcons.Trash, colors.danger, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 6, amplitudeFraction = 0.09f), onOpenTrash))
         if (uiState.settings.vaultEnabled) {
-            add(UtilTile("Vault", Icons.Rounded.Lock, colors.c5Purple, onOpenVault))
+            add(UtilTile("Vault", Icons.Rounded.Lock, colors.c5Purple, com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 4, amplitudeFraction = 0.10f, rotationDeg = 45f), onOpenVault))
         }
         if (uiState.settings.rootAccess) {
-            add(UtilTile("Root", Icons.Rounded.Security, Color(0xFF5B6B78), onOpenRoot))
+            add(UtilTile("Root", Icons.Rounded.Security, Color(0xFF5B6B78), com.example.files.core.designsystem.component.ExpressivePolygonShape(lobes = 5, amplitudeFraction = 0.09f), onOpenRoot))
         }
     }
 
@@ -1421,10 +1417,7 @@ private fun UtilitiesGrid(
                     }
                     Text(
                         text = tile.title,
-                        style = FilesTypography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
+                        style = FilesTypography.emphasized.bodyMedium.copy(fontSize = 13.sp),
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

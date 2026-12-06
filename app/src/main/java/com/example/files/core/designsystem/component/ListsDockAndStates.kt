@@ -1,26 +1,31 @@
 package com.example.files.core.designsystem.component
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -130,18 +135,32 @@ fun BreadcrumbTrail(
                     modifier = Modifier.size(14.dp)
                 )
             }
+            val crumbInteraction = remember { MutableInteractionSource() }
+            val crumbPressed by crumbInteraction.collectIsPressedAsState()
+            val crumbCorner by animateDpAsState(
+                targetValue = if (crumbPressed && !crumb.isCurrent) 10.dp else 19.dp,
+                animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                label = "crumbCorner"
+            )
+            val crumbShape = androidx.compose.foundation.shape.RoundedCornerShape(crumbCorner)
             Box(
                 modifier = Modifier
                     .heightIn(min = 38.dp)
-                    .clip(FilesShapes.Pill)
+                    .clip(crumbShape)
                     .background(if (crumb.isCurrent) colors.track else Color.Transparent)
-                    .clickable(enabled = !crumb.isCurrent, role = Role.Button, onClick = crumb.onClick)
+                    .clickable(
+                        interactionSource = crumbInteraction,
+                        indication = null,
+                        enabled = !crumb.isCurrent,
+                        role = Role.Button,
+                        onClick = crumb.onClick
+                    )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = crumb.label,
-                    style = FilesTypography.labelLarge,
+                    style = if (crumb.isCurrent) FilesTypography.emphasized.labelLarge else FilesTypography.labelLarge,
                     color = if (crumb.isCurrent) colors.ink else colors.mute,
                     maxLines = 1
                 )
@@ -158,30 +177,59 @@ fun FilesSegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val colors = FilesTheme.colors
-    Row(
+    if (options.isEmpty()) return
+    val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(FilesShapes.Pill)
             .background(colors.track)
-            .padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(3.dp)
     ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(38.dp)
-                    .clip(FilesShapes.Pill)
-                    .background(if (selected) colors.surface else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelectIndex(index) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = FilesTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (selected) colors.ink else colors.mute
+        val slotWidth = maxWidth / options.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = slotWidth * clampedIndex,
+            animationSpec = FilesMotionScheme.fastSpatialSpec(),
+            label = "segOffset"
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(slotWidth)
+                .height(38.dp)
+                .clip(FilesShapes.Pill)
+                .background(colors.surface)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { index, label ->
+                val selected = index == clampedIndex
+                val textColor by animateColorAsState(
+                    targetValue = if (selected) colors.ink else colors.mute,
+                    animationSpec = FilesMotionScheme.fastEffectsSpec(),
+                    label = "segText"
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(FilesShapes.Pill)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab
+                        ) { onSelectIndex(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = FilesTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = textColor
+                    )
+                }
             }
         }
     }
@@ -200,26 +248,32 @@ fun FilesFilterChip(
     val unselectedBg = if (showBorder) colors.glass else colors.track
     val container by animateColorAsState(
         targetValue = if (selected) colors.accent else unselectedBg,
-        animationSpec = tween(160),
+        animationSpec = FilesMotionScheme.fastEffectsSpec(),
         label = "chipBg"
     )
     val content by animateColorAsState(
         targetValue = if (selected) colors.accentInk else colors.ink,
-        animationSpec = tween(160),
+        animationSpec = FilesMotionScheme.fastEffectsSpec(),
         label = "chipFg"
     )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 12.dp else (height / 2f),
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "chipCorner"
+    )
+    val chipShape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
             .pressScale(0.94f)
             .height(height)
-            .clip(FilesShapes.Pill)
+            .clip(chipShape)
             .background(container)
             .then(
                 if (showBorder) {
                     Modifier.border(
                         width = 1.dp,
                         color = if (selected) Color.Transparent else colors.line,
-                        shape = FilesShapes.Pill
+                        shape = chipShape
                     )
                 } else {
                     Modifier
@@ -326,8 +380,10 @@ fun FileTypeIconOrThumbnail(
         val painter = rememberAsyncImagePainter(model = request)
         val painterState by painter.state.collectAsState()
         val isSuccess = painterState is AsyncImagePainter.State.Success
+        val isError = painterState is AsyncImagePainter.State.Error
         val boxBg = when {
-            !isSuccess -> tileColor
+            isError -> tileColor
+            !isSuccess -> colors.track
             effectiveCategory == com.example.files.domain.model.FileCategory.APPS -> colors.surface
             else -> Color.Transparent
         }
@@ -338,7 +394,7 @@ fun FileTypeIconOrThumbnail(
                 .background(boxBg),
             contentAlignment = Alignment.Center
         ) {
-            if (!isSuccess) {
+            if (isError) {
                 Icon(
                     imageVector = fallbackIcon,
                     contentDescription = null,
@@ -763,55 +819,122 @@ fun FloatingPasteBar(
     modifier: Modifier = Modifier
 ) {
     val colors = FilesTheme.colors
-    val isDark = colors.isDark
-    val outlineBrush = Brush.linearGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.20f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.16f))
-        }
+    val baseSurface = if (colors.isDark) colors.track else colors.surface
+    val containerBg = androidx.compose.ui.graphics.lerp(baseSurface, colors.accent, 0.22f)
+    val restPillBg = if (colors.isDark) {
+        androidx.compose.ui.graphics.lerp(containerBg, colors.bg, 0.42f)
+    } else {
+        androidx.compose.ui.graphics.lerp(containerBg, colors.accent, 0.14f)
+    }
+    val count = clipboardPayload.items.size
+    val countText = pluralStringResource(R.plurals.count_items, count, count)
+    val isCut = clipboardPayload.mode == ClipboardMode.CUT
+    val verb = if (isCut) "Move" else "Paste"
+
+    val pasteInteraction = remember { MutableInteractionSource() }
+    val pastePressed by pasteInteraction.collectIsPressedAsState()
+    val pasteScale by animateFloatAsState(
+        targetValue = if (pastePressed) 0.94f else 1f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "pastePillScale"
     )
+
+    val closeInteraction = remember { MutableInteractionSource() }
+    val closePressed by closeInteraction.collectIsPressedAsState()
+    val closeCorner by animateDpAsState(
+        targetValue = if (closePressed) 16.dp else 28.dp,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "pasteCloseCorner"
+    )
+    val closeScale by animateFloatAsState(
+        targetValue = if (closePressed) 0.92f else 1f,
+        animationSpec = FilesMotionScheme.fastSpatialSpec(),
+        label = "pasteCloseScale"
+    )
+    val closeShape = RoundedCornerShape(closeCorner)
+
     Row(
-        modifier = modifier
-            .height(58.dp)
-            .m3ExpressivePillBackdrop(shape = CircleShape)
-            .padding(6.dp),
+        modifier = modifier.wrapContentWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val count = clipboardPayload.items.size
-        val countText = pluralStringResource(R.plurals.count_items, count, count)
-        val verb = if (clipboardPayload.mode == ClipboardMode.CUT) "Move" else "Paste"
         Box(
             modifier = Modifier
-                .weight(1f)
-                .height(46.dp)
-                .pressScale(targetScale = 0.94f)
+                .height(60.dp)
+                .shadow(
+                    elevation = 12.dp,
+                    shape = FilesShapes.Pill,
+                    ambientColor = Color.Black.copy(alpha = 0.18f),
+                    spotColor = Color.Black.copy(alpha = 0.26f)
+                )
                 .clip(FilesShapes.Pill)
-                .background(colors.accent)
-                .clickable(role = Role.Button, onClick = onPasteHere),
+                .background(containerBg)
+                .border(1.dp, colors.accent.copy(alpha = 0.25f), FilesShapes.Pill)
+                .padding(4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "$verb $countText here",
-                style = FilesTypography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                color = colors.accentInk
-            )
+            Row(
+                modifier = Modifier
+                    .height(52.dp)
+                    .graphicsLayer {
+                        scaleX = pasteScale
+                        scaleY = pasteScale
+                    }
+                    .clip(FilesShapes.Pill)
+                    .background(restPillBg)
+                    .clickable(
+                        interactionSource = pasteInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onPasteHere
+                    )
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (isCut) FilesIcons.Cut else FilesIcons.Copy,
+                    contentDescription = null,
+                    tint = colors.ink,
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    text = "$verb $countText here",
+                    style = FilesTypography.emphasized.labelLarge.copy(fontSize = 14.sp),
+                    color = colors.ink,
+                    maxLines = 1
+                )
+            }
         }
+
         Box(
             modifier = Modifier
-                .pressScale(scale = 0.88f)
-                .size(46.dp)
-                .clip(FilesShapes.Pill)
-                .background(colors.track)
-                .clickable(role = Role.Button, onClick = onClearClipboard),
+                .size(56.dp)
+                .graphicsLayer {
+                    scaleX = closeScale
+                    scaleY = closeScale
+                }
+                .shadow(
+                    elevation = 12.dp,
+                    shape = closeShape,
+                    ambientColor = Color.Black.copy(alpha = 0.18f),
+                    spotColor = Color.Black.copy(alpha = 0.26f)
+                )
+                .clip(closeShape)
+                .background(colors.accent)
+                .clickable(
+                    interactionSource = closeInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClearClipboard
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = FilesIcons.Close,
                 contentDescription = "Clear clipboard",
-                tint = colors.ink,
-                modifier = Modifier.size(18.dp)
+                tint = colors.accentInk,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -1834,5 +1957,357 @@ private fun MiniCircularArtwork(
                 cornerRadiusShape = CircleShape
             )
         }
+    }
+}
+
+/**
+ * Floating morphing music pill (bottom-start mirror of the `+` create pill):
+ * Default state is a `56.dp` round pill with album art and a live circular progress ring;
+ * tapping once morphs it into an expanded pill with song title and playback controls.
+ */
+@Composable
+fun FloatingMusicPill(
+    state: AudioPlaybackState,
+    onOpenPlayer: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    onExpandedChange: (Boolean) -> Unit = {}
+) {
+    val currentItem = state.currentItem ?: return
+    val colors = FilesTheme.colors
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val isCreatePillExpanded = com.example.files.core.designsystem.LocalCreatePillExpanded.current
+    var expanded by remember { mutableStateOf(false) }
+
+    DisposableEffect(expanded) {
+        onExpandedChange(expanded)
+        onDispose { onExpandedChange(false) }
+    }
+
+    BackHandler(enabled = expanded) {
+        expanded = false
+    }
+
+    val offsetY = remember { Animatable(0f) }
+    val swipeSpring = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        )
+    }
+
+    val progress = if (state.durationMs > 0L) {
+        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    var artPalette by remember { mutableStateOf<AlbumArtPillPalette?>(null) }
+    LaunchedEffect(state.embeddedArt) {
+        val bytes = state.embeddedArt
+        artPalette = if (bytes == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                extractAlbumArtPalette(bytes)
+            }
+        }
+    }
+    val hasArtPalette = artPalette != null
+    val fallbackBg = androidx.compose.ui.graphics.lerp(
+        if (colors.isDark) colors.track else colors.surface,
+        colors.accent,
+        0.18f
+    )
+    val animPrimary by animateColorAsState(
+        targetValue = artPalette?.primary ?: fallbackBg,
+        animationSpec = tween(420),
+        label = "musicPillPrimary"
+    )
+    val animSecondary by animateColorAsState(
+        targetValue = artPalette?.secondary ?: fallbackBg,
+        animationSpec = tween(420),
+        label = "musicPillSecondary"
+    )
+    val animBackground by animateColorAsState(
+        targetValue = artPalette?.background ?: fallbackBg,
+        animationSpec = tween(420),
+        label = "musicPillBackground"
+    )
+    val pillAccent by animateColorAsState(
+        targetValue = if (hasArtPalette) Color.White else colors.accent,
+        animationSpec = tween(320),
+        label = "musicPillAccent"
+    )
+    val pillOnAccent by animateColorAsState(
+        targetValue = if (hasArtPalette) Color(0xFF141414) else colors.accentInk,
+        animationSpec = tween(320),
+        label = "musicPillOnAccent"
+    )
+    val pillOnBg by animateColorAsState(
+        targetValue = if (hasArtPalette) Color.White else colors.ink,
+        animationSpec = tween(320),
+        label = "musicPillOnBg"
+    )
+    val pillBorderColor by animateColorAsState(
+        targetValue = if (hasArtPalette) Color.White.copy(alpha = 0.22f) else colors.accent.copy(alpha = 0.28f),
+        animationSpec = tween(320),
+        label = "musicPillBorder"
+    )
+
+    Box(
+        modifier = modifier
+            .offset { IntOffset(0, offsetY.value.roundToInt()) }
+            .graphicsLayer {
+                alpha = (1f - (offsetY.value / 140f)).coerceIn(0f, 1f)
+            }
+            .pointerInput(currentItem.id) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            if (offsetY.value > 70f) {
+                                haptics.selectionTick()
+                                offsetY.animateTo(180f, swipeSpring)
+                                onClose()
+                                offsetY.snapTo(0f)
+                            } else {
+                                offsetY.animateTo(0f, swipeSpring)
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { offsetY.animateTo(0f, swipeSpring) }
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (dragAmount > 0f || offsetY.value > 0f) {
+                            change.consume()
+                            scope.launch {
+                                offsetY.snapTo((offsetY.value + dragAmount).coerceIn(0f, 180f))
+                            }
+                        }
+                    }
+                )
+            }
+            .clip(CircleShape)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(animPrimary, animSecondary, animBackground)
+                )
+            )
+            .then(
+                if (hasArtPalette) {
+                    Modifier.background(Color.Black.copy(alpha = 0.34f))
+                } else {
+                    Modifier
+                }
+            )
+            .border(1.dp, pillBorderColor, CircleShape)
+            .animateContentSize(
+                animationSpec = FilesMotionScheme.defaultSpatialSpec()
+            )
+    ) {
+        if (!expanded) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = !isCreatePillExpanded,
+                        role = Role.Button
+                    ) {
+                        if (!isCreatePillExpanded) expanded = true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                MiniCircularArtwork(
+                    item = currentItem,
+                    embeddedArt = state.embeddedArt,
+                    progress = progress,
+                    accent = pillAccent,
+                    contentColor = pillOnBg,
+                    size = 42.dp,
+                    innerSize = 34.dp
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .height(56.dp)
+                    .widthIn(max = 264.dp)
+                    .padding(start = 4.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button
+                        ) { expanded = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    MiniCircularArtwork(
+                        item = currentItem,
+                        embeddedArt = state.embeddedArt,
+                        progress = progress,
+                        accent = pillAccent,
+                        contentColor = pillOnBg,
+                        size = 42.dp,
+                        innerSize = 34.dp
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) {
+                            expanded = false
+                            onOpenPlayer()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = currentItem.name.substringBeforeLast('.').ifBlank { currentItem.name },
+                        style = FilesTypography.emphasized.labelLarge.copy(fontSize = 13.sp),
+                        color = pillOnBg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 88.dp)
+                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 800)
+                    )
+                }
+
+                FloatingMusicIconBtn(
+                    icon = Icons.Rounded.SkipPrevious,
+                    contentDescription = "Previous",
+                    tint = pillOnBg,
+                    onClick = onPrevious
+                )
+                FloatingMusicIconBtn(
+                    icon = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (state.isPlaying) "Pause" else "Play",
+                    tint = pillOnAccent,
+                    containerColor = pillAccent,
+                    onClick = onPlayPause
+                )
+                FloatingMusicIconBtn(
+                    icon = Icons.Rounded.SkipNext,
+                    contentDescription = "Next",
+                    tint = pillOnBg,
+                    onClick = onNext
+                )
+            }
+        }
+    }
+}
+
+private data class AlbumArtPillPalette(
+    val primary: Color,
+    val secondary: Color,
+    val background: Color
+)
+
+private fun extractAlbumArtPalette(bytes: ByteArray): AlbumArtPillPalette? = runCatching {
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val scaled = if (decoded.width > 24 || decoded.height > 24) {
+        android.graphics.Bitmap.createScaledBitmap(decoded, 24, 24, true).also {
+            if (it !== decoded) decoded.recycle()
+        }
+    } else {
+        decoded
+    }
+    val pixels = IntArray(scaled.width * scaled.height)
+    scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
+    scaled.recycle()
+
+    val counts = HashMap<Int, Int>(64)
+    for (argb in pixels) {
+        if (((argb ushr 24) and 0xFF) < 128) continue
+        val quantized = argb and 0xFFF0F0F0.toInt()
+        counts[quantized] = (counts[quantized] ?: 0) + 1
+    }
+    if (counts.isEmpty()) return null
+
+    data class Swatch(val argb: Int, val count: Int, val hue: Float, val sat: Float, val value: Float)
+    val hsv = FloatArray(3)
+    val swatches = counts.entries.map { (argb, count) ->
+        android.graphics.Color.colorToHSV(argb, hsv)
+        Swatch(argb, count, hsv[0], hsv[1], hsv[2])
+    }
+
+    val dominant = swatches.maxByOrNull { it.count }!!
+    val primarySwatch = swatches
+        .filter { it.sat >= 0.22f && it.value in 0.18f..0.95f }
+        .maxByOrNull { it.count * (0.4f + it.sat * 1.8f) }
+        ?: dominant
+
+    val secondarySwatch = swatches
+        .filter { candidate ->
+            val hueDiff = kotlin.math.abs(candidate.hue - primarySwatch.hue).let { d ->
+                kotlin.math.min(d, 360f - d)
+            }
+            hueDiff >= 28f && candidate.value >= 0.22f
+        }
+        .maxByOrNull { it.count * (0.5f + it.sat) }
+        ?: swatches
+            .filter { it.argb != primarySwatch.argb }
+            .maxByOrNull { it.count }
+        ?: primarySwatch
+
+    val darkSource = swatches
+        .filter { it.value <= 0.48f }
+        .maxByOrNull { it.count }
+        ?: dominant
+    val bgColor = Color(darkSource.argb).let { c ->
+        Color(
+            red = c.red * 0.45f,
+            green = c.green * 0.45f,
+            blue = c.blue * 0.45f,
+            alpha = 1f
+        )
+    }
+
+    AlbumArtPillPalette(
+        primary = Color(primarySwatch.argb),
+        secondary = Color(secondarySwatch.argb),
+        background = bgColor
+    )
+}.getOrNull()
+
+@Composable
+private fun FloatingMusicIconBtn(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+    containerColor: Color = Color.Transparent,
+    iconSize: Dp = 20.dp
+) {
+    Box(
+        modifier = Modifier
+            .pressScale(targetScale = 0.90f)
+            .size(34.dp)
+            .clip(CircleShape)
+            .then(if (containerColor != Color.Transparent) Modifier.background(containerColor) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }

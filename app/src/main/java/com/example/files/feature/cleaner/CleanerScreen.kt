@@ -110,13 +110,15 @@ fun CleanerScreen(
         )
 
         if (uiState.isScanning) {
-            LinearProgressIndicator(
-                progress = { uiState.progressFraction },
+            com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
+                progress = uiState.progressFraction,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp),
+                    .padding(horizontal = 18.dp),
                 color = colors.accent,
-                trackColor = colors.line
+                trackColor = colors.line,
+                strokeWidth = 3.5.dp,
+                waveAmplitude = 2.dp
             )
         }
 
@@ -206,43 +208,21 @@ fun CleanerScreen(
 
     if (confirmCleanDialogOpen) {
         val sizeStr = FileFormatters.formatBytes(uiState.totalSelectedBytes)
-        AlertDialog(
+        com.example.files.core.designsystem.component.FilesExpressiveConfirmDialog(
+            title = "Free up $sizeStr?",
+            message = "Choose whether to move these ${uiState.selectedPaths.size} items to the Recycle bin (so you can recover them within 30 days) or delete them permanently.",
+            confirmLabel = "Move to Bin",
+            onConfirm = {
+                confirmCleanDialogOpen = false
+                onCleanSelected(true)
+            },
+            dismissLabel = "Delete Permanently",
+            onDismissAction = {
+                confirmCleanDialogOpen = false
+                onCleanSelected(false)
+            },
             onDismissRequest = { confirmCleanDialogOpen = false },
-            title = {
-                Text(
-                    text = "Free up $sizeStr?",
-                    style = FilesTypography.titleMedium,
-                    color = colors.ink,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "Choose whether to move these ${uiState.selectedPaths.size} items to the Recycle bin (so you can recover them within 30 days) or delete them permanently.",
-                    style = FilesTypography.bodyMedium,
-                    color = colors.ink
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmCleanDialogOpen = false
-                        onCleanSelected(true)
-                    }
-                ) {
-                    Text("Move to Bin", color = colors.accent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        confirmCleanDialogOpen = false
-                        onCleanSelected(false)
-                    }
-                ) {
-                    Text("Delete Permanently", color = colors.danger)
-                }
-            }
+            isDestructiveDismiss = true
         )
     }
 }
@@ -284,14 +264,13 @@ private fun StorageOverviewCard(
 
         Spacer(Modifier.height(10.dp))
 
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(FilesShapes.Pill),
+        com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator(
+            progress = fraction,
+            modifier = Modifier.fillMaxWidth(),
             color = colors.accent,
-            trackColor = colors.line
+            trackColor = colors.line,
+            strokeWidth = 6.dp,
+            waveAmplitude = 2.5.dp
         )
     }
 }

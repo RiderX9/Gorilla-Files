@@ -1036,10 +1036,9 @@ private fun ZoomablePhotoStage(
         }
 
         if (imageLoading && !imageLoadFailed) {
-            androidx.compose.material3.CircularProgressIndicator(
+            com.example.files.core.designsystem.component.FilesLoadingIndicator(
                 color = FilesTheme.colors.accent,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(40.dp)
             )
         }
 
