@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -176,6 +177,7 @@ fun TrashScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val haptics = rememberHaptics()
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var sortSheetOpen by remember { mutableStateOf(false) }
@@ -270,6 +272,12 @@ fun TrashScreen(
             PopupMenuAction(
                 label = "Sort by…",
                 onClick = { sortSheetOpen = true }
+            )
+        )
+        add(
+            PopupMenuAction(
+                label = "Settings",
+                onClick = openSettings
             )
         )
     }
@@ -592,6 +600,7 @@ fun TrashScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             com.example.files.core.designsystem.component.FilesFloatingSelectionToolbar(

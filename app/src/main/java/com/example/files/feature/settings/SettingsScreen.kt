@@ -614,6 +614,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFF8F5F0))
                         )
                         Text(
                             text = pack.label,

@@ -95,6 +95,31 @@ object FileSystemActions {
         }
     }
 
+    fun stageStreamToCache(
+        context: Context,
+        fileName: String,
+        inputStream: java.io.InputStream?
+    ): File? {
+        val stream = inputStream ?: return null
+        return runCatching {
+            val shareDir = File(context.cacheDir, "root_share").apply { mkdirs() }
+            val cutoffMs = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            shareDir.listFiles()?.forEach { old ->
+                if (old.isFile && old.lastModified() < cutoffMs) {
+                    old.delete()
+                }
+            }
+            val safeName = fileName.replace('/', '_').ifBlank { "shared_file" }
+            val outFile = File(shareDir, "${System.currentTimeMillis()}_$safeName")
+            stream.use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            outFile
+        }.getOrNull()
+    }
+
     fun shareEphemeralFile(
         context: Context,
         file: File,

@@ -116,6 +116,7 @@ fun VaultScreen(
     viewModel: VaultViewModel = hiltViewModel()
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -406,6 +407,12 @@ fun VaultScreen(
                         expanded = topMenuOpen,
                         onDismissRequest = { topMenuOpen = false },
                         actions = buildList {
+                            add(
+                                PopupMenuAction(
+                                    label = "Settings",
+                                    onClick = openSettings
+                                )
+                            )
                             if (uiState.filteredItems.isNotEmpty()) {
                                 add(
                                     PopupMenuAction(
@@ -546,7 +553,6 @@ fun VaultScreen(
                                 showExtensions = uiState.settings.showFileExtensions
                             )
                             val rowSubtitle = "${FileFormatters.formatBytes(vaultItem.sizeBytes)} · Encrypted"
-                            var cardMenuOpen by remember { mutableStateOf(false) }
                             val isSelected = vaultItem.id in uiState.selectedIds
 
                             Box(modifier = Modifier.animateItem()) {
@@ -572,11 +578,6 @@ fun VaultScreen(
                                         }
                                         viewModel.toggleSelection(vaultItem.id)
                                     }
-                                )
-                                FilesAnchoredPopupMenu(
-                                    expanded = cardMenuOpen && !isSelectionMode,
-                                    onDismissRequest = { cardMenuOpen = false },
-                                    actions = buildItemMenuActions(vaultItem)
                                 )
                             }
                         }
@@ -731,6 +732,7 @@ fun VaultScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             val isDark = colors.isDark

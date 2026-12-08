@@ -450,10 +450,14 @@ class VaultViewModel @Inject constructor(
         viewModelScope.launch {
             isBusyFlow.value = true
             val tempFiles = ArrayList<File>(items.size)
+            val succeededItems = ArrayList<VaultItem>(items.size)
             var lastError: String? = null
-            for (item in items) {
-                when (val result = vaultRepository.createEphemeralShareFile(item)) {
-                    is AppResult.Success -> tempFiles += result.data
+            items.forEachIndexed { idx, item ->
+                when (val result = vaultRepository.createEphemeralShareFile(item, wipePrevious = idx == 0)) {
+                    is AppResult.Success -> {
+                        tempFiles += result.data
+                        succeededItems += item
+                    }
                     is AppResult.Error -> lastError = result.message
                 }
             }
@@ -463,7 +467,7 @@ class VaultViewModel @Inject constructor(
                 _effects.tryEmit(
                     VaultUiEffect.LaunchExternalShareMultiple(
                         tempFiles = tempFiles,
-                        items = items.take(tempFiles.size)
+                        items = succeededItems
                     )
                 )
             } else {

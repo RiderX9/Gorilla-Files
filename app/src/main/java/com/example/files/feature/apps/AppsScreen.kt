@@ -91,6 +91,7 @@ fun AppsScreen(
     viewModel: AppsViewModel = hiltViewModel()
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -211,6 +212,10 @@ fun AppsScreen(
                         PopupMenuAction(
                             label = "System storage settings",
                             onClick = { launchSystemStorageSettings(context, onShowToast) }
+                        ),
+                        PopupMenuAction(
+                            label = "Settings",
+                            onClick = openSettings
                         )
                     )
                 )
@@ -971,6 +976,7 @@ internal fun InstalledAppIconTile(
     modifier: Modifier = Modifier
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val context = LocalContext.current
     val cached = remember(packageName) { appIconMemoryCache.get(packageName) }
     val iconBitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = packageName) {
@@ -1174,6 +1180,7 @@ private fun AppDetailsSheetContent(
     onExportApk: () -> Unit
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val context = LocalContext.current
     var permissionsExpanded by remember(app.packageName) { mutableStateOf(false) }
 

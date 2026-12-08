@@ -3,5 +3,7 @@
     <external-path name="external_storage" path="." />
     <root-path name="storage_volumes" path="/storage" />
     <cache-path name="ephemeral_share" path="vault_share/" />
+    <cache-path name="vault_ephemeral" path="vault_ephemeral/" />
+    <cache-path name="root_share" path="root_share/" />
     <files-path name="internal_files" path="exported/" />
 </paths>

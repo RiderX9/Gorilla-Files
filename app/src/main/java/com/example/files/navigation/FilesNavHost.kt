@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -50,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +83,7 @@ import com.example.files.core.designsystem.FilesTheme
 import com.example.files.core.designsystem.LocalCreatePillExpanded
 import com.example.files.core.designsystem.LocalMiniPlayerVisible
 import com.example.files.core.designsystem.LocalMusicPillExpanded
+import com.example.files.core.designsystem.LocalOpenSettings
 import com.example.files.core.designsystem.LocalSetCreatePillExpanded
 import com.example.files.core.designsystem.LocalSetSelectionBarVisible
 import com.example.files.core.designsystem.component.FilesToastHost
@@ -253,6 +256,7 @@ fun FilesNavHost(
 
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
     var activeArchiveSheetPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeRootViewModel by remember { mutableStateOf<RootExplorerViewModel?>(null) }
     val nowPlayingVisible = nowPlayingOpen && audioState.currentItem != null
     val chromeHidden = remember { Animatable(0f) }
     var playerDragging by remember { mutableStateOf(false) }
@@ -284,6 +288,12 @@ fun FilesNavHost(
     }
 
     var pendingVaultImportItems by remember { mutableStateOf<List<FileItem>?>(null) }
+
+    val latestCurrentRoute by rememberUpdatedState(currentRoute)
+    val latestBackStackEntry by rememberUpdatedState(navBackStackEntry)
+    val latestClipboardPayload by rememberUpdatedState(clipboardPayload)
+    val latestActiveRootViewModel by rememberUpdatedState(activeRootViewModel)
+    val latestSettings by rememberUpdatedState(settings)
 
     val fileActionCallbacks = remember(navController, context, scope) {
         object : FileActionCallbacks {
@@ -437,11 +447,51 @@ fun FilesNavHost(
             }
 
             override fun onPasteHere() {
-                val currentPath = (navBackStackEntry?.arguments?.getString("path"))?.let {
+                val clipboard = latestClipboardPayload ?: return
+                if (latestCurrentRoute == FilesDestinations.ROOT) {
+                    val rootVm = latestActiveRootViewModel
+                    if (rootVm != null) {
+                        rootVm.pasteItems(
+                            items = clipboard.items,
+                            isMove = clipboard.mode == ClipboardMode.CUT
+                        )
+                        fileOperationManager.clearClipboard()
+                        toastState.show("Pasting items…")
+                    } else {
+                        toastState.show("Root explorer is not ready")
+                    }
+                    return
+                }
+                val currentPath = (latestBackStackEntry?.arguments?.getString("path"))?.let {
                     URLDecoder.decode(it, StandardCharsets.UTF_8.name())
                 } ?: Environment.getExternalStorageDirectory().absolutePath
 
-                val clipboard = clipboardPayload ?: return
+                val hasRootOnlySource = clipboard.items.any { item ->
+                    val f = File(item.path)
+                    !f.exists() || !f.canRead()
+                }
+                if (hasRootOnlySource) {
+                    val isMove = clipboard.mode == ClipboardMode.CUT
+                    fileOperationManager.clearClipboard()
+                    toastState.show("Pasting items…")
+                    scope.launch {
+                        when (val res = rootRepository.copyOrMoveRootPaths(
+                            sourcePaths = clipboard.items.map { it.path },
+                            destinationDirPath = currentPath,
+                            isMove = isMove
+                        )) {
+                            is com.example.files.core.common.AppResult.Success -> {
+                                val verb = if (isMove) "Moved" else "Copied"
+                                toastState.show("$verb ${res.data} item${if (res.data == 1) "" else "s"}")
+                            }
+                            is com.example.files.core.common.AppResult.Error -> {
+                                toastState.show(res.message)
+                            }
+                        }
+                    }
+                    return
+                }
+
                 fileOperationManager.enqueueCopyOrMove(
                     items = clipboard.items,
                     destinationDirPath = currentPath,
@@ -456,11 +506,12 @@ fun FilesNavHost(
             }
 
             override fun onDeleteToTrashRequest(items: List<FileItem>) {
-                if (settings.moveToRecycleBin) {
+                val curSettings = latestSettings
+                if (curSettings.moveToRecycleBin) {
                     dialogController.show(
                         FileDialogRequest.ConfirmMoveToTrash(
                             items = items,
-                            keepDays = settings.keepDeletedDays.days
+                            keepDays = curSettings.keepDeletedDays.days
                         )
                     )
                 } else {
@@ -484,8 +535,24 @@ fun FilesNavHost(
             }
 
             override fun onShare(items: List<FileItem>) {
-                FileSystemActions.shareItems(context, items) { msg ->
-                    toastState.show(msg)
+                scope.launch {
+                    val preparedItems = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        items.map { item ->
+                            if (item.isDirectory || FileSystemActions.resolveContentUri(context, item) != null) {
+                                item
+                            } else {
+                                val staged = FileSystemActions.stageStreamToCache(
+                                    context = context,
+                                    fileName = item.name,
+                                    inputStream = rootRepository.openRootInputStream(item.path)
+                                )
+                                if (staged != null) item.copy(path = staged.absolutePath) else item
+                            }
+                        }
+                    }
+                    FileSystemActions.shareItems(context, preparedItems) { msg ->
+                        toastState.show(msg)
+                    }
                 }
             }
 
@@ -591,7 +658,8 @@ fun FilesNavHost(
                     sizeBytes = 0L,
                     lastModifiedMs = System.currentTimeMillis(),
                     mimeType = mime,
-                    category = FileCategoryClassifier.classify(fileName, mime)
+                    category = FileCategoryClassifier.classify(fileName, mime),
+                    uriString = if (uri.scheme == "content") uri.toString() else null
                 )
                 fileActionCallbacks.onOpenItem(fileItem)
             }
@@ -607,6 +675,11 @@ fun FilesNavHost(
         LocalLiquidGlassContentBackdrop provides windowBackdrop,
         LocalMiniPlayerVisible provides false,
         LocalSetSelectionBarVisible provides { isSelectionBarVisible = it },
+        LocalOpenSettings provides {
+            navController.navigate(FilesDestinations.SETTINGS) {
+                launchSingleTop = true
+            }
+        },
         LocalMusicPillExpanded provides isMusicPillExpanded,
         LocalCreatePillExpanded provides isCreatePillExpanded,
         LocalSetCreatePillExpanded provides { isCreatePillExpanded = it },
@@ -969,11 +1042,25 @@ fun FilesNavHost(
 
             composable(FilesDestinations.ROOT) {
                 val rootViewModel: RootExplorerViewModel = hiltViewModel()
+                DisposableEffect(rootViewModel) {
+                    activeRootViewModel = rootViewModel
+                    onDispose {
+                        if (activeRootViewModel === rootViewModel) {
+                            activeRootViewModel = null
+                        }
+                    }
+                }
+                LaunchedEffect(rootViewModel) {
+                    rootViewModel.userMessage.collect { msg ->
+                        toastState.show(msg)
+                    }
+                }
                 RootExplorerScreen(
                     viewModel = rootViewModel,
                     fileActionCallbacks = fileActionCallbacks,
                     onBackClick = { navController.popBackStack() },
-                    onNavigateHome = { navController.popBackStack(FilesDestinations.HOME, false) }
+                    onNavigateHome = { navController.popBackStack(FilesDestinations.HOME, false) },
+                    clipboardCount = clipboardPayload?.items?.size ?: 0
                 )
             }
 
@@ -999,8 +1086,8 @@ fun FilesNavHost(
                         path = path,
                         name = targetFile.name,
                         isDirectory = false,
-                        sizeBytes = targetFile.length(),
-                        lastModifiedMs = targetFile.lastModified(),
+                        sizeBytes = 0L,
+                        lastModifiedMs = 0L,
                         category = FileCategory.IMAGES
                     )
                 }
@@ -1034,19 +1121,43 @@ fun FilesNavHost(
                     keepDeletedDays = settings.keepDeletedDays.days,
                     onBackClick = { navController.popBackStack() },
                     onShare = { filePath ->
-                        val f = File(filePath)
-                        val item = FileItem(
-                            id = filePath,
-                            name = f.name,
-                            path = filePath,
-                            parentPath = f.parent ?: "",
-                            parentDisplayName = f.parentFile?.name ?: "Storage",
-                            isDirectory = false,
-                            sizeBytes = f.length(),
-                            lastModifiedMs = f.lastModified(),
-                            mimeType = "video/*"
-                        )
-                        fileActionCallbacks.onShare(listOf(item))
+                        if (filePath.startsWith("vault://")) {
+                            val vaultId = filePath.removePrefix("vault://").toLongOrNull()
+                            val vaultItem = vaultItems.firstOrNull { it.id == vaultId }
+                            if (vaultItem == null) {
+                                toastState.show("Vault file not found")
+                            } else {
+                                scope.launch {
+                                    when (val res = vaultRepository.createEphemeralShareFile(vaultItem)) {
+                                        is com.example.files.core.common.AppResult.Success -> {
+                                            FileSystemActions.shareEphemeralFile(
+                                                context = context,
+                                                file = res.data,
+                                                mimeType = vaultItem.mimeType.ifBlank { "video/*" },
+                                                displayName = vaultItem.decryptedName
+                                            ) { msg -> toastState.show(msg) }
+                                        }
+                                        is com.example.files.core.common.AppResult.Error -> {
+                                            toastState.show(res.message)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            val f = File(filePath)
+                            val item = FileItem(
+                                id = filePath,
+                                name = f.name,
+                                path = filePath,
+                                parentPath = f.parent ?: "",
+                                parentDisplayName = f.parentFile?.name ?: "Storage",
+                                isDirectory = false,
+                                sizeBytes = 0L,
+                                lastModifiedMs = 0L,
+                                mimeType = "video/*"
+                            )
+                            fileActionCallbacks.onShare(listOf(item))
+                        }
                     },
                     onShowToast = { msg -> toastState.show(msg) }
                 )
@@ -1077,8 +1188,8 @@ fun FilesNavHost(
                         path = path,
                         name = targetFile.name,
                         isDirectory = false,
-                        sizeBytes = targetFile.length(),
-                        lastModifiedMs = targetFile.lastModified(),
+                        sizeBytes = 0L,
+                        lastModifiedMs = 0L,
                         category = FileCategory.DOCUMENTS
                     )
                 }
@@ -1111,8 +1222,8 @@ fun FilesNavHost(
                         path = path,
                         name = targetFile.name,
                         isDirectory = false,
-                        sizeBytes = targetFile.length(),
-                        lastModifiedMs = targetFile.lastModified(),
+                        sizeBytes = 0L,
+                        lastModifiedMs = 0L,
                         category = FileCategory.TEXT
                     )
                 }
@@ -1246,8 +1357,9 @@ fun FilesNavHost(
         if (currentClipboard != null) {
             lastNonNullClipboard = currentClipboard
         }
+        val isPasteableRoute = currentRoute.startsWith("folder/") || currentRoute == FilesDestinations.ROOT
         AnimatedVisibility(
-            visible = shouldShowBottomDock && currentClipboard != null,
+            visible = shouldShowBottomDock && currentClipboard != null && isPasteableRoute,
             enter = slideInVertically(
                 initialOffsetY = { it * 2 },
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)

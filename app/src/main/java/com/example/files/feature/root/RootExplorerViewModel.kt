@@ -34,6 +34,8 @@ data class RootExplorerUiState(
     val currentPath: String = "/",
     val allItems: List<FileItem> = emptyList(),
     val filteredItems: List<FileItem> = emptyList(),
+    val selectedPaths: Set<String> = emptySet(),
+    val selectedItems: List<FileItem> = emptyList(),
     val isSystemMountedRw: Boolean = false,
     val isCurrentPathWritable: Boolean = false,
     val isRootGranted: Boolean = false,
@@ -68,6 +70,7 @@ class RootExplorerViewModel @Inject constructor(
     private val isSearchOpenFlow = MutableStateFlow(false)
     private val inScreenQueryFlow = MutableStateFlow("")
     private val inspectDetailsFlow = MutableStateFlow<FileDetails?>(null)
+    private val selectedPathsFlow = MutableStateFlow<Set<String>>(emptySet())
 
     private val _userMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
@@ -124,13 +127,27 @@ class RootExplorerViewModel @Inject constructor(
     val uiState: StateFlow<RootExplorerUiState> = combine(
         statusFlow,
         controlsFlow,
-        effectiveSettingsFlow
-    ) { status, controls, settings ->
+        effectiveSettingsFlow,
+        selectedPathsFlow
+    ) { status, controls, settings, selectedPaths ->
         val filtered = sortAndFilter(status.items, settings, controls.query)
+        val validSelectedPaths = if (selectedPaths.isEmpty()) {
+            emptySet()
+        } else {
+            val itemPaths = status.items.mapTo(HashSet(status.items.size)) { it.path }
+            selectedPaths.filterTo(HashSet(selectedPaths.size)) { it in itemPaths }
+        }
+        val selectedItems = if (validSelectedPaths.isEmpty()) {
+            emptyList()
+        } else {
+            filtered.filter { it.path in validSelectedPaths }
+        }
         RootExplorerUiState(
             currentPath = status.path,
             allItems = status.items,
             filteredItems = filtered,
+            selectedPaths = validSelectedPaths,
+            selectedItems = selectedItems,
             isSystemMountedRw = controls.mountedRw,
             isCurrentPathWritable = controls.pathWritable,
             isRootGranted = controls.rootAvail,
@@ -179,6 +196,7 @@ class RootExplorerViewModel @Inject constructor(
         currentPathFlow.value = path
         isSearchOpenFlow.value = false
         inScreenQueryFlow.value = ""
+        selectedPathsFlow.value = emptySet()
         val cached = rootRepository.getCachedDirectory(path)
         if (cached != null && cached.isNotEmpty()) {
             rawItemsFlow.value = cached
@@ -305,14 +323,69 @@ class RootExplorerViewModel @Inject constructor(
     }
 
     fun deleteItem(item: FileItem) {
+        deleteItems(listOf(item))
+    }
+
+    fun deleteItems(items: List<FileItem>) {
+        if (items.isEmpty()) return
         viewModelScope.launch(dispatcherProvider.io) {
-            when (val res = rootRepository.deleteRootPath(item.path)) {
+            var deletedCount = 0
+            var lastError: String? = null
+            items.forEach { item ->
+                when (val res = rootRepository.deleteRootPath(item.path)) {
+                    is AppResult.Success -> deletedCount++
+                    is AppResult.Error -> lastError = res.message
+                }
+            }
+            selectedPathsFlow.value = emptySet()
+            when {
+                deletedCount == items.size && items.size == 1 ->
+                    _userMessage.tryEmit("Deleted ${items.first().name}")
+                deletedCount == items.size ->
+                    _userMessage.tryEmit("Deleted $deletedCount items")
+                deletedCount > 0 ->
+                    _userMessage.tryEmit("Deleted $deletedCount of ${items.size} items (${lastError ?: "some failed"})")
+                else ->
+                    _userMessage.tryEmit("Delete failed: ${lastError ?: "Unknown error"}")
+            }
+            refresh()
+        }
+    }
+
+    fun enterSelection(item: FileItem) {
+        selectedPathsFlow.update { it + item.path }
+    }
+
+    fun toggleSelection(item: FileItem) {
+        selectedPathsFlow.update { cur ->
+            if (item.path in cur) cur - item.path else cur + item.path
+        }
+    }
+
+    fun selectAll() {
+        val visiblePaths = uiState.value.filteredItems.map { it.path }.toSet()
+        selectedPathsFlow.update { cur ->
+            if (visiblePaths.isNotEmpty() && cur.containsAll(visiblePaths)) emptySet() else visiblePaths
+        }
+    }
+
+    fun clearSelection() {
+        selectedPathsFlow.value = emptySet()
+    }
+
+    fun pasteItems(items: List<FileItem>, isMove: Boolean) {
+        if (items.isEmpty()) return
+        val destDir = currentPathFlow.value
+        viewModelScope.launch(dispatcherProvider.io) {
+            when (val res = rootRepository.copyOrMoveRootPaths(items.map { it.path }, destDir, isMove)) {
                 is AppResult.Success -> {
-                    _userMessage.tryEmit("Deleted ${item.name}")
+                    val verb = if (isMove) "Moved" else "Copied"
+                    val n = res.data
+                    _userMessage.tryEmit("$verb $n item${if (n == 1) "" else "s"}")
                     refresh()
                 }
                 is AppResult.Error -> {
-                    _userMessage.tryEmit("Delete failed: ${res.message}")
+                    _userMessage.tryEmit(res.message)
                 }
             }
         }

@@ -1229,21 +1229,41 @@ private fun SeekBar(
 ) {
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableFloatStateOf(0f) }
+    var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(pendingSeekMs, positionMs) {
+        val target = pendingSeekMs ?: return@LaunchedEffect
+        if (kotlin.math.abs(positionMs - target) <= 1000L) {
+            pendingSeekMs = null
+        } else {
+            delay(600L)
+            if (pendingSeekMs == target) {
+                pendingSeekMs = null
+            }
+        }
+    }
 
     val dur = durationMs.coerceAtLeast(1L).toFloat()
-    val displayPositionMs = if (isScrubbing) scrubPositionMs.toLong() else positionMs
+    val effectivePositionMs = when {
+        isScrubbing -> scrubPositionMs.toLong()
+        pendingSeekMs != null -> pendingSeekMs!!
+        else -> positionMs
+    }
 
     val colors = FilesTheme.colors
     Column(modifier) {
         SquigglySlider(
-            value = if (isScrubbing) scrubPositionMs else positionMs.toFloat(),
+            value = effectivePositionMs.toFloat(),
             onValueChange = {
                 isScrubbing = true
+                pendingSeekMs = null
                 scrubPositionMs = it
             },
             onValueChangeFinished = {
+                val targetMs = it.toLong()
                 isScrubbing = false
-                onSeek(it.toLong())
+                pendingSeekMs = targetMs
+                onSeek(targetMs)
             },
             valueRange = 0f..dur,
             colors = SliderDefaults.colors(
@@ -1261,7 +1281,7 @@ private fun SeekBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = FileFormatters.formatDurationMmSs(displayPositionMs),
+                text = FileFormatters.formatDurationMmSs(effectivePositionMs),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.mute,

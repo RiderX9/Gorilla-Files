@@ -654,6 +654,96 @@ class RootRepositoryImpl @Inject constructor(
             AppResult.Success(Unit)
         }
 
+    override suspend fun copyOrMoveRootPaths(
+        sourcePaths: List<String>,
+        destinationDirPath: String,
+        isMove: Boolean
+    ): AppResult<Int> = withContext(dispatchers.io) {
+        if (!ensureActiveRootShell()) {
+            return@withContext AppResult.Error("Root access is not available.")
+        }
+        if (sourcePaths.isEmpty()) {
+            return@withContext AppResult.Success(0)
+        }
+
+        val normalizedDestDir = normalizePath(destinationDirPath)
+        val quotedDestDir = shellQuote(normalizedDestDir)
+        if (!Shell.cmd("[ -d $quotedDestDir ]").exec().isSuccess) {
+            return@withContext AppResult.Error("Destination is not a directory: $normalizedDestDir")
+        }
+
+        if (requiresSystemRwMount(normalizedDestDir) && !_isSystemMountedRw.value) {
+            val liveRw = checkMountState(normalizedDestDir)
+            if (!liveRw || !_isSystemMountedRw.value) {
+                return@withContext AppResult.Error("Mount system read-write in Settings first")
+            }
+        }
+
+        var successCount = 0
+        var lastError: String? = null
+
+        for (rawSrc in sourcePaths) {
+            val normalizedSrc = normalizePath(rawSrc)
+            if (isMove && normalizedSrc in PROTECTED_MOUNT_PATHS) {
+                lastError = "Cannot move critical system mountpoint: $normalizedSrc"
+                continue
+            }
+            if (isMove && requiresSystemRwMount(normalizedSrc) && !_isSystemMountedRw.value) {
+                val liveRw = checkMountState(normalizedSrc)
+                if (!liveRw || !_isSystemMountedRw.value) {
+                    lastError = "Mount system read-write in Settings first"
+                    continue
+                }
+            }
+            if (normalizedDestDir == normalizedSrc ||
+                (normalizedSrc != "/" && normalizedDestDir.startsWith("$normalizedSrc/"))
+            ) {
+                lastError = "Cannot ${if (isMove) "move" else "copy"} a folder into itself."
+                continue
+            }
+
+            val srcFile = File(normalizedSrc)
+            val baseName = srcFile.name.ifEmpty { "item" }
+            val srcParent = normalizePath(srcFile.parent ?: "/")
+            if (isMove && srcParent == normalizedDestDir) {
+                successCount++
+                continue
+            }
+
+            val targetPath = resolveUniqueRootTargetPath(normalizedDestDir, baseName)
+            val quotedSrc = shellQuote(normalizedSrc)
+            val quotedTarget = shellQuote(targetPath)
+            val cmd = if (isMove) "mv $quotedSrc $quotedTarget" else "cp -a $quotedSrc $quotedTarget"
+            val res = Shell.cmd(cmd).exec()
+            if (res.isSuccess) {
+                successCount++
+            } else {
+                val err = (res.err + res.out).joinToString(" ").trim()
+                lastError = err.ifEmpty { "Failed to ${if (isMove) "move" else "copy"} $baseName." }
+            }
+        }
+
+        if (successCount > 0) {
+            AppResult.Success(successCount)
+        } else {
+            AppResult.Error(lastError ?: "Operation failed.")
+        }
+    }
+
+    private fun resolveUniqueRootTargetPath(destDir: String, originalName: String): String {
+        val baseDir = if (destDir == "/") "" else destDir
+        val dotIdx = originalName.lastIndexOf('.')
+        val stem = if (dotIdx > 0) originalName.substring(0, dotIdx) else originalName
+        val ext = if (dotIdx > 0) originalName.substring(dotIdx) else ""
+        var candidate = "$baseDir/$originalName"
+        var index = 1
+        while (Shell.cmd("[ -e ${shellQuote(candidate)} ] || [ -L ${shellQuote(candidate)} ]").exec().isSuccess) {
+            candidate = "$baseDir/$stem ($index)$ext"
+            index++
+        }
+        return candidate
+    }
+
     override suspend fun getRootStatDetails(path: String): AppResult<FileDetails> =
         withContext(dispatchers.io) {
             if (!ensureActiveRootShell()) {

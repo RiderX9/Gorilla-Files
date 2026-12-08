@@ -576,7 +576,7 @@ class VaultRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun createEphemeralShareFile(item: VaultItem): AppResult<File> =
+    override suspend fun createEphemeralShareFile(item: VaultItem, wipePrevious: Boolean): AppResult<File> =
         withContext(dispatchers.io) {
             val masterKey = vaultKeyManager.getMasterKeyCopy()
                 ?: return@withContext AppResult.Error("Vault is locked.")
@@ -587,10 +587,20 @@ class VaultRepositoryImpl @Inject constructor(
                     return@withContext AppResult.Error("Encrypted vault file is missing.")
                 }
 
-                wipeEphemeralShareDirectory()
+                if (wipePrevious) {
+                    wipeEphemeralShareDirectory()
+                }
                 val shareFolder = ephemeralShareDir.apply { mkdirs() }
                 val safeName = sanitizeShareFileName(item.decryptedName)
-                val targetShareFile = File(shareFolder, safeName)
+                val initialFile = File(shareFolder, safeName)
+                val targetShareFile = if (!initialFile.exists()) {
+                    initialFile
+                } else {
+                    val dot = safeName.lastIndexOf('.')
+                    val stem = if (dot > 0) safeName.substring(0, dot) else safeName
+                    val ext = if (dot > 0) safeName.substring(dot) else ""
+                    File(shareFolder, "${stem}_${item.id}$ext")
+                }
 
                 FileOutputStream(targetShareFile).use { fos ->
                     BufferedOutputStream(fos, 65_536).use { bos ->
@@ -606,7 +616,9 @@ class VaultRepositoryImpl @Inject constructor(
                 scheduleIdleAutoLockIfNeeded()
                 AppResult.Success(targetShareFile)
             } catch (e: Exception) {
-                wipeEphemeralShareDirectory()
+                if (wipePrevious) {
+                    wipeEphemeralShareDirectory()
+                }
                 AppResult.Error("Unable to prepare temporary decrypted copy for sharing.", e)
             } finally {
                 masterKey.fill(0)

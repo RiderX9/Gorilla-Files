@@ -358,11 +358,6 @@ fun StickyScreenTopBar(
     }
 
     val pillSurface = if (colors.isDark) colors.track else colors.surface
-    val heroStartColor = if (isSelectionMode) {
-        lerp(pillSurface, colors.accent, 0.16f)
-    } else {
-        pillSurface
-    }
     val backBadgeBg = colors.accent
     val backBadgeFg = colors.accentInk
 
@@ -417,12 +412,7 @@ fun StickyScreenTopBar(
                         spotColor = Color.Black.copy(alpha = 0.18f)
                     )
                     .clip(heroShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            0.0f to heroStartColor,
-                            0.85f to pillSurface
-                        )
-                    )
+                    .background(pillSurface)
                     .border(1.dp, colors.line.copy(alpha = 0.55f), heroShape)
                     .padding(start = 5.dp, end = 20.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -630,7 +620,7 @@ fun InScreenSearchBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                    .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 10.dp)
                     .height(56.dp)
                     .graphicsLayer {
                         alpha = progress
@@ -686,6 +676,7 @@ fun InScreenSearchBar(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
+                            .pressScale(0.90f)
                             .clip(FilesShapes.Pill)
                             .clickable(role = Role.Button, onClick = {
                                 localValue = TextFieldValue("")
@@ -702,12 +693,40 @@ fun InScreenSearchBar(
                     }
                 }
                 Spacer(Modifier.width(4.dp))
+                val closeInteraction = remember { MutableInteractionSource() }
+                val closePressed by closeInteraction.collectIsPressedAsState()
+                val closeCorner by animateDpAsState(
+                    targetValue = if (closePressed) 10.dp else 18.dp,
+                    animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                    label = "searchCloseCorner"
+                )
+                val closeScale by animateFloatAsState(
+                    targetValue = if (closePressed) 0.92f else 1f,
+                    animationSpec = FilesMotionScheme.fastSpatialSpec(),
+                    label = "searchCloseScale"
+                )
+                val closeShape = androidx.compose.foundation.shape.RoundedCornerShape(closeCorner)
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(FilesShapes.Pill)
-                        .background(if (colors.isDark) colors.surface else colors.track)
-                        .clickable(role = Role.Button, onClick = onClose),
+                        .graphicsLayer {
+                            scaleX = closeScale
+                            scaleY = closeScale
+                        }
+                        .clip(closeShape)
+                        .background(
+                            lerp(
+                                if (colors.isDark) colors.track else colors.surface,
+                                colors.accent,
+                                0.22f
+                            )
+                        )
+                        .clickable(
+                            interactionSource = closeInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClose
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

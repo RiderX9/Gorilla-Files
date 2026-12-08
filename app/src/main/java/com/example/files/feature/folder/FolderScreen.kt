@@ -200,6 +200,7 @@ fun FolderScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val haptics = rememberHaptics()
     val numberFormat = remember { NumberFormat.getIntegerInstance() }
     val internalRoot = remember { Environment.getExternalStorageDirectory().absolutePath }
@@ -414,6 +415,12 @@ fun FolderScreen(
                 )
             )
         }
+        add(
+            PopupMenuAction(
+                label = "Settings",
+                onClick = openSettings
+            )
+        )
     }
 
     val configuration = LocalConfiguration.current
@@ -1032,6 +1039,7 @@ private fun FolderItemsBody(
     onToggleGroupSelection: (List<FileItem>) -> Unit
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val haptics = rememberHaptics()
     if (pageItems.isEmpty()) {
         Column(
@@ -1362,6 +1370,7 @@ private fun ShowingCountFooter(
     numberFormat: NumberFormat
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val effectiveTotal = totalCount.coerceAtLeast(shownCount)
     Text(
         text = "Showing ${numberFormat.format(shownCount)} of ${numberFormat.format(effectiveTotal)} items",
@@ -1605,6 +1614,7 @@ private fun DateSectionHeader(
     onToggleSelectAll: () -> Unit
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()

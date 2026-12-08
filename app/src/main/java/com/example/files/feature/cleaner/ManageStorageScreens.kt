@@ -165,12 +165,26 @@ fun ManageStorageScreen(
                                 style = FilesTypography.titleSmall.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
                                 color = colors.ink
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = colors.mute,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        androidx.compose.ui.graphics.lerp(
+                                            if (colors.isDark) colors.track else colors.surface,
+                                            colors.accent,
+                                            0.22f
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         Row(
@@ -286,12 +300,26 @@ fun ManageStorageScreen(
                             style = FilesTypography.titleSmall.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
                             color = colors.ink
                         )
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = colors.mute,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    androidx.compose.ui.graphics.lerp(
+                                        if (colors.isDark) colors.track else colors.surface,
+                                        colors.accent,
+                                        0.22f
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.ink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
                     Row(

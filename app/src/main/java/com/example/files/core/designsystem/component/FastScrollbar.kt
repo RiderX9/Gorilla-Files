@@ -470,7 +470,7 @@ private fun FastScrollbarCore(
                     val yPos = if (isDragging) dragStartThumbY else (currentThumbOffset() - 20.dp.toPx())
                     IntOffset(x = 0, y = yPos.roundToInt())
                 }
-                .pointerInput(totalSteps, maxThumbOffset, topPaddingPx) {
+                .pointerInput(totalSteps, maxThumbOffset, topPaddingPx, labelForStep) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (thumbAlphaState.value < 0.1f) return@awaitEachGesture

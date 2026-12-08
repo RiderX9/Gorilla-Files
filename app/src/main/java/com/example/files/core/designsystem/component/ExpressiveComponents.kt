@@ -649,7 +649,7 @@ fun FilesFloatingSelectionToolbar(
                         spotColor = Color.Black.copy(alpha = 0.26f)
                     )
                     .clip(delShape)
-                    .background(colors.accent)
+                    .background(colors.danger)
                     .clickable(
                         interactionSource = delInteraction,
                         indication = null,
@@ -661,7 +661,7 @@ fun FilesFloatingSelectionToolbar(
                 Icon(
                     imageVector = FilesIcons.Trash,
                     contentDescription = "Delete",
-                    tint = colors.accentInk,
+                    tint = Color.White,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -694,9 +694,9 @@ fun FilesFloatingSelectionAction(
     val baseSurface = if (colors.isDark) colors.track else colors.surface
     val containerBg = lerp(baseSurface, colors.accent, 0.22f)
     val restBg = if (colors.isDark) {
-        lerp(containerBg, colors.bg, 0.42f)
+        lerp(containerBg, colors.bg, 0.58f)
     } else {
-        lerp(containerBg, colors.accent, 0.14f)
+        lerp(containerBg, Color.Black, 0.06f)
     }
     val shape = when (position) {
         TopBarActionPosition.SINGLE -> FilesShapes.Pill

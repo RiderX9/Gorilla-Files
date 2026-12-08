@@ -289,17 +289,25 @@ class AudioPlaybackController @Inject constructor(
         }
     }
 
+    private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekUntilMs: Long = 0L
+
     fun seekTo(positionMs: Long) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        val maxDur = _playbackState.value.durationMs
+        val optimisticTarget = if (maxDur > 0L) clamped.coerceAtMost(maxDur) else clamped
+        pendingSeekTargetMs = optimisticTarget
+        pendingSeekUntilMs = android.os.SystemClock.elapsedRealtime() + 450L
+        _playbackState.update { state ->
+            state.copy(positionMs = optimisticTarget)
+        }
         scope.launch {
-            val clamped = positionMs.coerceAtLeast(0L)
-            _playbackState.update { state ->
-                val maxDur = state.durationMs
-                state.copy(positionMs = if (maxDur > 0L) clamped.coerceAtMost(maxDur) else clamped)
-            }
             withController { controller ->
                 if (controller.mediaItemCount == 0) return@withController
                 val duration = controller.duration.takeIf { it != C.TIME_UNSET && it > 0L }
                 val target = if (duration != null) clamped.coerceAtMost(duration) else clamped
+                pendingSeekTargetMs = target
+                pendingSeekUntilMs = android.os.SystemClock.elapsedRealtime() + 450L
                 controller.seekTo(target)
                 syncPlayerState()
             }
@@ -591,10 +599,22 @@ class AudioPlaybackController @Inject constructor(
             _playbackState.value.durationMs.takeIf { _playbackState.value.currentItem?.id == item.id } ?: 0L
         }
         val rawPosition = controller.currentPosition.coerceAtLeast(0L)
-        val resolvedPosition = if (resolvedDuration > 0L) {
-            rawPosition.coerceAtMost(resolvedDuration)
+        val pendingTarget = pendingSeekTargetMs
+        val effectiveRawPosition = if (pendingTarget != null) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (kotlin.math.abs(rawPosition - pendingTarget) <= 1000L || now >= pendingSeekUntilMs) {
+                pendingSeekTargetMs = null
+                rawPosition
+            } else {
+                pendingTarget
+            }
         } else {
             rawPosition
+        }
+        val resolvedPosition = if (resolvedDuration > 0L) {
+            effectiveRawPosition.coerceAtMost(resolvedDuration)
+        } else {
+            effectiveRawPosition
         }
         val art = artworkCache.get(item.id)
             ?: controller.mediaMetadata.artworkData

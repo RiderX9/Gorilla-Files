@@ -544,6 +544,8 @@ val LocalMiniPlayerVisible = staticCompositionLocalOf { false }
 
 val LocalSetSelectionBarVisible = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
+val LocalOpenSettings = staticCompositionLocalOf<() -> Unit> { {} }
+
 val LocalMusicPillExpanded = staticCompositionLocalOf { false }
 
 val LocalCreatePillExpanded = staticCompositionLocalOf { false }

@@ -152,7 +152,7 @@ interface VaultRepository {
     suspend fun deleteVaultItemPermanently(item: VaultItem): AppResult<Unit>
     suspend fun openDecryptedStream(vaultId: Long): AppResult<InputStream>
     suspend fun updateVaultItemContent(vaultId: Long, contentBytes: ByteArray): AppResult<Long>
-    suspend fun createEphemeralShareFile(item: VaultItem): AppResult<java.io.File>
+    suspend fun createEphemeralShareFile(item: VaultItem, wipePrevious: Boolean = true): AppResult<java.io.File>
     fun lockVault()
     fun onUserInteraction()
 }
@@ -193,6 +193,11 @@ interface RootRepository {
     suspend fun createRootFile(parentPath: String, name: String): AppResult<Unit>
     suspend fun renameRootPath(path: String, newName: String): AppResult<Unit>
     suspend fun deleteRootPath(path: String): AppResult<Unit>
+    suspend fun copyOrMoveRootPaths(
+        sourcePaths: List<String>,
+        destinationDirPath: String,
+        isMove: Boolean
+    ): AppResult<Int>
     suspend fun getRootStatDetails(path: String): AppResult<FileDetails>
     fun openRootInputStream(path: String): java.io.InputStream? = null
     fun openRootChannel(path: String): java.nio.channels.SeekableByteChannel? = null

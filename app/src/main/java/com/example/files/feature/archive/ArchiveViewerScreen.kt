@@ -188,7 +188,16 @@ fun ArchiveViewerScreen(
     }
 
     var destPath by remember(uiState.archivePath) {
-        mutableStateOf(archiveFile.parent ?: Environment.getExternalStorageDirectory().absolutePath)
+        val rawParent = archiveFile.parent
+        val isVaultOrPrivateCache = uiState.archivePath.startsWith("vault:") ||
+            (rawParent != null && rawParent.contains("/cache/vault_archive_cache"))
+        mutableStateOf(
+            if (isVaultOrPrivateCache || rawParent.isNullOrBlank()) {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+            } else {
+                rawParent
+            }
+        )
     }
     var putInNewFolder by remember { mutableStateOf(true) }
     var openWhenDone by remember { mutableStateOf(true) }

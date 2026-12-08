@@ -822,9 +822,9 @@ fun FloatingPasteBar(
     val baseSurface = if (colors.isDark) colors.track else colors.surface
     val containerBg = androidx.compose.ui.graphics.lerp(baseSurface, colors.accent, 0.22f)
     val restPillBg = if (colors.isDark) {
-        androidx.compose.ui.graphics.lerp(containerBg, colors.bg, 0.42f)
+        androidx.compose.ui.graphics.lerp(containerBg, colors.bg, 0.58f)
     } else {
-        androidx.compose.ui.graphics.lerp(containerBg, colors.accent, 0.14f)
+        androidx.compose.ui.graphics.lerp(containerBg, Color.Black, 0.06f)
     }
     val count = clipboardPayload.items.size
     val countText = pluralStringResource(R.plurals.count_items, count, count)

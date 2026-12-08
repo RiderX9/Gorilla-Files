@@ -4,8 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,7 +122,15 @@ fun FavoritesScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
     val isSelectionMode = uiState.selectedPaths.isNotEmpty()
+    val allSelected = uiState.filteredItems.isNotEmpty() &&
+        uiState.selectedPaths.size >= uiState.filteredItems.size
+    val setSelectionBarVisible = com.example.files.core.designsystem.LocalSetSelectionBarVisible.current
+    DisposableEffect(isSelectionMode) {
+        setSelectionBarVisible(isSelectionMode)
+        onDispose { setSelectionBarVisible(false) }
+    }
 
     BackHandler(enabled = isSelectionMode || uiState.isSearchOpen) {
         if (isSelectionMode) onClearSelection()
@@ -141,13 +152,17 @@ fun FavoritesScreen(
             isScrolled = false,
             isSelectionMode = isSelectionMode,
             onBackClick = {
-                if (isSelectionMode) onClearSelection() else onBackClick()
+                when {
+                    isSelectionMode -> onClearSelection()
+                    uiState.isSearchOpen -> onCloseSearch()
+                    else -> onBackClick()
+                }
             },
             actionsContent = {
                 if (isSelectionMode) {
                     TopBarActionIconButton(
                         icon = FilesIcons.Check,
-                        contentDescription = "Select all",
+                        contentDescription = if (allSelected) "Deselect all" else "Select all",
                         position = com.example.files.core.designsystem.component.TopBarActionPosition.FIRST,
                         onClick = onSelectAll
                     )
@@ -198,10 +213,17 @@ fun FavoritesScreen(
                                     }
                                 ),
                                 PopupMenuAction(
-                                    label = "Select all",
+                                    label = if (allSelected) "Deselect all" else "Select all",
                                     onClick = {
                                         screenMenuOpen = false
                                         onSelectAll()
+                                    }
+                                ),
+                                PopupMenuAction(
+                                    label = "Settings",
+                                    onClick = {
+                                        screenMenuOpen = false
+                                        openSettings()
                                     }
                                 )
                             )
@@ -309,7 +331,7 @@ fun FavoritesScreen(
                                 FileListRow(
                                     item = resolved,
                                     title = item.displayName,
-                                    subtitle = if (resolved.isDirectory) resolved.parentDisplayName ?: resolved.parentPath else "${FileFormatters.formatBytes(resolved.sizeBytes)} · ${FileFormatters.formatRelativeTime(resolved.lastModifiedMs)}",
+                                    subtitle = if (resolved.isDirectory) resolved.parentDisplayName.ifBlank { resolved.parentPath } else "${FileFormatters.formatBytes(resolved.sizeBytes)} · ${FileFormatters.formatRelativeTime(resolved.lastModifiedMs)}",
                                     showDivider = false,
                                     isSelected = isSelected,
                                     isSelectionMode = isSelectionMode,
@@ -365,6 +387,7 @@ fun FavoritesScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MissingFavoriteRow(
     item: FavoriteItem,
@@ -382,7 +405,7 @@ private fun MissingFavoriteRow(
         modifier = modifier
             .fillMaxWidth()
             .alpha(0.55f)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Row(
             modifier = Modifier
@@ -431,7 +454,8 @@ private fun MissingFavoriteRow(
                 FilesPillButton(
                     text = "Remove",
                     style = PillButtonStyle.DANGER,
-                    onClick = onRemove
+                    onClick = onRemove,
+                    modifier = Modifier.width(96.dp)
                 )
             }
         }

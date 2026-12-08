@@ -150,7 +150,9 @@ class FavoritesViewModel @Inject constructor(
 
     fun selectAll() {
         val all = uiState.value.filteredItems.map { it.path }.toSet()
-        selectedPathsFlow.value = all
+        selectedPathsFlow.update { cur ->
+            if (all.isNotEmpty() && cur.containsAll(all)) emptySet() else all
+        }
     }
 
     fun clearSelection() {

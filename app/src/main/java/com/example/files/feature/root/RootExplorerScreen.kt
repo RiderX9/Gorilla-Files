@@ -1,5 +1,6 @@
 package com.example.files.feature.root
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -31,10 +32,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -52,6 +55,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +85,7 @@ import com.example.files.core.designsystem.FilesTheme
 import com.example.files.core.designsystem.FilesTypography
 import com.example.files.core.designsystem.m3ListCardItem
 import com.example.files.core.designsystem.pressScale
+import com.example.files.core.designsystem.rememberHaptics
 import com.example.files.core.designsystem.component.BreadcrumbCrumb
 import com.example.files.core.designsystem.component.BreadcrumbTrail
 import com.example.files.core.designsystem.component.FileGridCard
@@ -116,6 +122,8 @@ fun RootExplorerScreen(
     fileActionCallbacks: FileActionCallbacks,
     onBackClick: () -> Unit,
     onNavigateHome: () -> Unit = {},
+    clipboardCount: Int = 0,
+    onPasteHere: () -> Unit = fileActionCallbacks::onPasteHere,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,6 +132,8 @@ fun RootExplorerScreen(
         fileActionCallbacks = fileActionCallbacks,
         onBackClick = onBackClick,
         onNavigateHome = onNavigateHome,
+        clipboardCount = clipboardCount,
+        onPasteHere = onPasteHere,
         onNavigateDirectory = viewModel::loadDirectory,
         onNavigateUp = viewModel::navigateUp,
         onRefresh = viewModel::refresh,
@@ -133,6 +143,11 @@ fun RootExplorerScreen(
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onRenameItem = viewModel::renameItem,
         onDeleteItem = viewModel::deleteItem,
+        onDeleteItems = viewModel::deleteItems,
+        onEnterSelection = viewModel::enterSelection,
+        onToggleSelection = viewModel::toggleSelection,
+        onSelectAllToggle = viewModel::selectAll,
+        onClearSelection = viewModel::clearSelection,
         onCreateFolder = viewModel::createFolder,
         onCreateFile = viewModel::createFile,
         onInspectItem = viewModel::inspectItem,
@@ -152,6 +167,8 @@ fun RootExplorerScreen(
     fileActionCallbacks: FileActionCallbacks,
     onBackClick: () -> Unit,
     onNavigateHome: () -> Unit = {},
+    clipboardCount: Int = 0,
+    onPasteHere: () -> Unit = fileActionCallbacks::onPasteHere,
     onNavigateDirectory: (String) -> Unit,
     onNavigateUp: () -> Unit,
     onRefresh: () -> Unit,
@@ -161,6 +178,11 @@ fun RootExplorerScreen(
     onSearchQueryChange: (String) -> Unit,
     onRenameItem: (FileItem, String) -> Unit,
     onDeleteItem: (FileItem) -> Unit,
+    onDeleteItems: (List<FileItem>) -> Unit = { items -> items.firstOrNull()?.let(onDeleteItem) },
+    onEnterSelection: (FileItem) -> Unit = {},
+    onToggleSelection: (FileItem) -> Unit = {},
+    onSelectAllToggle: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
     onCreateFolder: (String) -> Unit = {},
     onCreateFile: (String) -> Unit = {},
     onInspectItem: (FileItem) -> Unit,
@@ -173,22 +195,26 @@ fun RootExplorerScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = FilesTheme.colors
+    val openSettings = com.example.files.core.designsystem.LocalOpenSettings.current
+    val haptics = rememberHaptics()
     val isRoot = uiState.currentPath == "/" || uiState.currentPath.isEmpty()
+    val isSelectionMode = uiState.selectedItems.isNotEmpty()
+    val allSelected = uiState.filteredItems.isNotEmpty() &&
+        uiState.selectedPaths.size == uiState.filteredItems.size
 
     BackHandler {
-        if (uiState.isSearchOpen) {
-            onCloseSearch()
-        } else if (!isRoot) {
-            onNavigateUp()
-        } else {
-            onBackClick()
+        when {
+            isSelectionMode -> onClearSelection()
+            uiState.isSearchOpen -> onCloseSearch()
+            !isRoot -> onNavigateUp()
+            else -> onBackClick()
         }
     }
 
     var sortSheetOpen by remember { mutableStateOf(false) }
     var screenMenuOpen by remember { mutableStateOf(false) }
     var itemToRename by remember { mutableStateOf<FileItem?>(null) }
-    var itemToDelete by remember { mutableStateOf<FileItem?>(null) }
+    var itemsToDelete by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var renameInput by remember { mutableStateOf(TextFieldValue("")) }
     var createMode by remember { mutableStateOf<Boolean?>(null) } // true = folder, false = file
     var createInput by remember { mutableStateOf(TextFieldValue("")) }
@@ -211,14 +237,24 @@ fun RootExplorerScreen(
     ) {
         val isWritable = uiState.isCurrentPathWritable || uiState.isSystemMountedRw
         StickyScreenTopBar(
-            title = if (isRoot) "Root directory" else uiState.currentPath.substringAfterLast('/'),
-            subtitle = "${uiState.filteredItems.size} items · ${if (isWritable) "Read-Write" else "Read-Only"}",
+            title = if (isSelectionMode) {
+                "${uiState.selectedItems.size} selected"
+            } else if (isRoot) {
+                "Root directory"
+            } else {
+                uiState.currentPath.substringAfterLast('/')
+            },
+            subtitle = if (isSelectionMode) null else "${uiState.filteredItems.size} items · ${if (isWritable) "Read-Write" else "Read-Only"}",
             heroTintColor = colors.rootSlate,
             isScrolled = false,
+            isSelectionMode = isSelectionMode,
             onBackClick = {
-                if (uiState.isSearchOpen) onCloseSearch()
-                else if (!isRoot) onNavigateUp()
-                else onBackClick()
+                when {
+                    isSelectionMode -> onClearSelection()
+                    uiState.isSearchOpen -> onCloseSearch()
+                    !isRoot -> onNavigateUp()
+                    else -> onBackClick()
+                }
             },
             actionsContent = {
                 TopBarActionIconButton(
@@ -258,6 +294,32 @@ fun RootExplorerScreen(
                                     }
                                 )
                             )
+                            if (uiState.filteredItems.isNotEmpty() || isSelectionMode) {
+                                add(
+                                    PopupMenuAction(
+                                        label = if (allSelected) {
+                                            stringResource(R.string.action_deselect_all)
+                                        } else {
+                                            stringResource(R.string.action_select_all)
+                                        },
+                                        onClick = {
+                                            screenMenuOpen = false
+                                            onSelectAllToggle()
+                                        }
+                                    )
+                                )
+                            }
+                            if (clipboardCount > 0) {
+                                add(
+                                    PopupMenuAction(
+                                        label = "Paste ($clipboardCount)",
+                                        onClick = {
+                                            screenMenuOpen = false
+                                            onPasteHere()
+                                        }
+                                    )
+                                )
+                            }
                             if (uiState.isRootGranted) {
                                 add(
                                     PopupMenuAction(
@@ -275,6 +337,24 @@ fun RootExplorerScreen(
                                     onClick = {
                                         screenMenuOpen = false
                                         onRefresh()
+                                    }
+                                )
+                            )
+                            add(
+                                PopupMenuAction(
+                                    label = stringResource(R.string.action_copy_path),
+                                    onClick = {
+                                        screenMenuOpen = false
+                                        fileActionCallbacks.onCopyPath(uiState.currentPath)
+                                    }
+                                )
+                            )
+                            add(
+                                PopupMenuAction(
+                                    label = "Settings",
+                                    onClick = {
+                                        screenMenuOpen = false
+                                        openSettings()
                                     }
                                 )
                             )
@@ -427,15 +507,32 @@ fun RootExplorerScreen(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 items(uiState.filteredItems, key = { it.path }) { item ->
+                                    val isSelected = item.path in uiState.selectedPaths
                                     FileGridCard(
                                         item = item,
                                         title = item.name,
                                         subtitle = if (item.isDirectory) "Folder" else FileFormatters.formatBytes(item.sizeBytes),
+                                        isSelected = isSelected,
+                                        isSelectionMode = isSelectionMode,
                                         onClick = {
-                                            if (item.isDirectory) onNavigateDirectory(item.path)
-                                            else fileActionCallbacks.onOpenItem(item)
+                                            if (isSelectionMode) {
+                                                haptics.selectionTick()
+                                                onToggleSelection(item)
+                                            } else if (item.isDirectory) {
+                                                onNavigateDirectory(item.path)
+                                            } else {
+                                                fileActionCallbacks.onOpenItem(item)
+                                            }
                                         },
-                                        onLongClick = { onInspectItem(item) }
+                                        onLongClick = {
+                                            if (!isSelectionMode) {
+                                                haptics.longPressStart()
+                                                onEnterSelection(item)
+                                            } else {
+                                                haptics.selectionTick()
+                                                onToggleSelection(item)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -460,24 +557,44 @@ fun RootExplorerScreen(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 itemsIndexed(uiState.filteredItems, key = { _, it -> it.path }) { index, item ->
-                                    val menuActions = listOf(
-                                        PopupMenuAction(
-                                            label = "Properties",
-                                            onClick = { onInspectItem(item) }
-                                        ),
-                                        PopupMenuAction(
-                                            label = "Rename",
-                                            onClick = {
-                                                itemToRename = item
-                                                renameInput = TextFieldValue(item.name)
-                                            }
-                                        ),
-                                        PopupMenuAction(
-                                            label = "Delete",
-                                            isDestructive = true,
-                                            onClick = { itemToDelete = item }
+                                    val isSelected = item.path in uiState.selectedPaths
+                                    val menuActions = if (isSelectionMode) {
+                                        emptyList()
+                                    } else {
+                                        listOf(
+                                            PopupMenuAction(
+                                                label = "Copy",
+                                                onClick = { fileActionCallbacks.onCopy(listOf(item)) }
+                                            ),
+                                            PopupMenuAction(
+                                                label = "Cut",
+                                                onClick = { fileActionCallbacks.onCut(listOf(item)) }
+                                            ),
+                                            PopupMenuAction(
+                                                label = "Properties",
+                                                onClick = { onInspectItem(item) }
+                                            ),
+                                            PopupMenuAction(
+                                                label = stringResource(R.string.action_copy_path),
+                                                onClick = { fileActionCallbacks.onCopyPath(item.path) }
+                                            ),
+                                            PopupMenuAction(
+                                                label = "Rename",
+                                                onClick = {
+                                                    itemToRename = item
+                                                    renameInput = com.example.files.core.designsystem.component.stemSelectedTextFieldValue(
+                                                        item.name,
+                                                        item.isDirectory
+                                                    )
+                                                }
+                                            ),
+                                            PopupMenuAction(
+                                                label = "Delete",
+                                                isDestructive = true,
+                                                onClick = { itemsToDelete = listOf(item) }
+                                            )
                                         )
-                                    )
+                                    }
 
                                     Box(
                                         modifier = Modifier
@@ -493,9 +610,26 @@ fun RootExplorerScreen(
                                             title = item.name,
                                             subtitle = if (item.isDirectory) "Directory" else "${FileFormatters.formatBytes(item.sizeBytes)} · ${FileFormatters.formatRelativeTime(item.lastModifiedMs)}",
                                             showDivider = false,
+                                            isSelected = isSelected,
+                                            isSelectionMode = isSelectionMode,
                                             onClick = {
-                                                if (item.isDirectory) onNavigateDirectory(item.path)
-                                                else fileActionCallbacks.onOpenItem(item)
+                                                if (isSelectionMode) {
+                                                    haptics.selectionTick()
+                                                    onToggleSelection(item)
+                                                } else if (item.isDirectory) {
+                                                    onNavigateDirectory(item.path)
+                                                } else {
+                                                    fileActionCallbacks.onOpenItem(item)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (!isSelectionMode) {
+                                                    haptics.longPressStart()
+                                                    onEnterSelection(item)
+                                                } else {
+                                                    haptics.selectionTick()
+                                                    onToggleSelection(item)
+                                                }
                                             },
                                             menuActions = menuActions
                                         )
@@ -525,8 +659,141 @@ fun RootExplorerScreen(
         }
     }
 
+        val setSelectionBarVisible = com.example.files.core.designsystem.LocalSetSelectionBarVisible.current
+        DisposableEffect(isSelectionMode) {
+            setSelectionBarVisible(isSelectionMode)
+            onDispose { setSelectionBarVisible(false) }
+        }
+        LaunchedEffect(isSelectionMode) {
+            if (isSelectionMode) createPillExpanded = false
+        }
+        var moreSelectionMenuExpanded by remember { mutableStateOf(false) }
         AnimatedVisibility(
-            visible = uiState.isRootGranted && uiState.settings.showCreatePill,
+            visible = isSelectionMode,
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring(0.85f, Spring.StiffnessMediumLow)
+            ) + fadeIn(tween(200)),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = spring(0.85f, Spring.StiffnessMediumLow)
+            ) + fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+        ) {
+            val selectedItems = uiState.selectedItems
+            val singleItem = selectedItems.singleOrNull()
+            val moreActions = buildList {
+                add(
+                    PopupMenuAction(
+                        label = if (allSelected) {
+                            stringResource(R.string.action_deselect_all)
+                        } else {
+                            stringResource(R.string.action_select_all)
+                        },
+                        onClick = onSelectAllToggle
+                    )
+                )
+                if (singleItem != null) {
+                    add(
+                        PopupMenuAction(
+                            label = "Rename",
+                            onClick = {
+                                itemToRename = singleItem
+                                renameInput = com.example.files.core.designsystem.component.stemSelectedTextFieldValue(
+                                    singleItem.name,
+                                    singleItem.isDirectory
+                                )
+                            }
+                        )
+                    )
+                    add(
+                        PopupMenuAction(
+                            label = stringResource(R.string.action_copy_path),
+                            onClick = { fileActionCallbacks.onCopyPath(singleItem.path) }
+                        )
+                    )
+                    add(
+                        PopupMenuAction(
+                            label = "Properties",
+                            onClick = { onInspectItem(singleItem) }
+                        )
+                    )
+                }
+                add(
+                    PopupMenuAction(
+                        label = "Clear selection",
+                        onClick = onClearSelection
+                    )
+                )
+            }
+            val pillActions = buildList {
+                if (selectedItems.any { !it.isDirectory }) {
+                    add(
+                        Triple(FilesIcons.Share, "Share") {
+                            fileActionCallbacks.onShare(selectedItems)
+                        }
+                    )
+                }
+                add(
+                    Triple(FilesIcons.Copy, "Copy") {
+                        fileActionCallbacks.onCopy(selectedItems)
+                        onClearSelection()
+                    }
+                )
+                add(
+                    Triple(FilesIcons.Cut, "Cut") {
+                        fileActionCallbacks.onCut(selectedItems)
+                        onClearSelection()
+                    }
+                )
+            }
+            com.example.files.core.designsystem.component.FilesFloatingSelectionToolbar(
+                onDelete = { itemsToDelete = selectedItems }
+            ) {
+                val totalButtons = pillActions.size + 1
+                pillActions.forEachIndexed { idx, (icon, label, action) ->
+                    val pos = when {
+                        totalButtons <= 1 -> com.example.files.core.designsystem.component.TopBarActionPosition.SINGLE
+                        idx == 0 -> com.example.files.core.designsystem.component.TopBarActionPosition.FIRST
+                        else -> com.example.files.core.designsystem.component.TopBarActionPosition.MIDDLE
+                    }
+                    com.example.files.core.designsystem.component.FilesFloatingSelectionAction(
+                        icon = icon,
+                        label = label,
+                        tint = colors.ink,
+                        isDestructive = false,
+                        position = pos,
+                        onClick = action
+                    )
+                }
+                val morePos = if (totalButtons <= 1) {
+                    com.example.files.core.designsystem.component.TopBarActionPosition.SINGLE
+                } else {
+                    com.example.files.core.designsystem.component.TopBarActionPosition.LAST
+                }
+                Box(modifier = Modifier.wrapContentWidth()) {
+                    com.example.files.core.designsystem.component.FilesFloatingSelectionAction(
+                        icon = FilesIcons.MoreVertical,
+                        label = "More",
+                        tint = colors.ink,
+                        position = morePos,
+                        onClick = { moreSelectionMenuExpanded = true }
+                    )
+                    FilesAnchoredPopupMenu(
+                        expanded = moreSelectionMenuExpanded,
+                        onDismissRequest = { moreSelectionMenuExpanded = false },
+                        actions = moreActions
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.isRootGranted && uiState.settings.showCreatePill && !isSelectionMode && clipboardCount == 0,
             enter = slideInVertically(
                 initialOffsetY = { it * 2 },
                 animationSpec = spring(0.85f, Spring.StiffnessMediumLow)
@@ -821,37 +1088,43 @@ fun RootExplorerScreen(
 
     // Delete Confirm Sheet
     FilesBottomSheet(
-        visible = itemToDelete != null,
-        onDismissRequest = { itemToDelete = null }
+        visible = itemsToDelete.isNotEmpty(),
+        onDismissRequest = { itemsToDelete = emptyList() }
     ) {
-        itemToDelete?.let { item ->
+        if (itemsToDelete.isNotEmpty()) {
+            val single = itemsToDelete.singleOrNull()
             Text(
-                text = "Delete ${item.name}?",
+                text = if (single != null) "Delete ${single.name}?" else "Delete ${itemsToDelete.size} items?",
                 style = FilesTypography.titleLarge,
                 color = colors.ink,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "This will permanently remove ${item.path} from root storage. This action cannot be undone.",
+                text = if (single != null) {
+                    "This will permanently remove ${single.path} from root storage. This action cannot be undone."
+                } else {
+                    "This will permanently remove ${itemsToDelete.size} selected items from root storage. This action cannot be undone."
+                },
                 style = FilesTypography.bodyMedium,
                 color = colors.mute,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
+            val animatedDismiss = com.example.files.core.designsystem.component.LocalBottomSheetDismiss.current ?: { itemsToDelete = emptyList() }
             Spacer(Modifier.height(16.dp))
             FilesPillButton(
                 text = "Delete",
                 style = PillButtonStyle.DANGER,
                 onClick = {
-                    onDeleteItem(item)
-                    itemToDelete = null
+                    onDeleteItems(itemsToDelete)
+                    animatedDismiss()
                 }
             )
             Spacer(Modifier.height(6.dp))
             FilesPillButton(
                 text = stringResource(R.string.action_cancel),
                 style = PillButtonStyle.GHOST,
-                onClick = { itemToDelete = null }
+                onClick = animatedDismiss
             )
         }
     }
