@@ -99,6 +99,8 @@ class AppsRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun getCachedInstalledApps(): List<InstalledAppInfo> = appsState.value
+
     override fun observeInstalledApps(): Flow<List<InstalledAppInfo>> =
         appsState.onStart {
             if (initialized.compareAndSet(false, true)) {

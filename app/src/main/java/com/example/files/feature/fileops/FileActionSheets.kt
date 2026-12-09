@@ -1,9 +1,17 @@
 package com.example.files.feature.fileops
 
 import android.os.Environment
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -554,14 +562,17 @@ private fun FolderPickerSheetContent(
         val f = File(initialPath)
         mutableStateOf(if (f.exists() && f.isDirectory) f.absolutePath else rootDir)
     }
-    var subFolders by remember { mutableStateOf<List<File>>(emptyList()) }
+    var navDirection by remember { mutableIntStateOf(1) }
+    val folderCache = remember { mutableStateMapOf<String, List<File>>() }
 
     LaunchedEffect(currentDir) {
-        subFolders = withContext(Dispatchers.IO) {
-            File(currentDir).listFiles()
-                ?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != ".files_trash" }
-                ?.sortedBy { it.name.lowercase() }
-                ?: emptyList()
+        if (!folderCache.containsKey(currentDir)) {
+            folderCache[currentDir] = withContext(Dispatchers.IO) {
+                File(currentDir).listFiles()
+                    ?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != ".files_trash" }
+                    ?.sortedBy { it.name.lowercase() }
+                    ?: emptyList()
+            }
         }
     }
 
@@ -580,96 +591,139 @@ private fun FolderPickerSheetContent(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (currentDir != rootDir && File(currentDir).parent != null) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(FilesShapes.Pill)
-                    .background(colors.track)
-                    .clickable(role = Role.Button) {
-                        val parent = File(currentDir).parent ?: rootDir
-                        currentDir = if (parent.startsWith(rootDir)) parent else rootDir
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = FilesIcons.ChevronLeft,
-                    contentDescription = stringResource(R.string.cd_back),
-                    tint = colors.ink,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(
-            text = displayCurrent,
-            style = FilesTypography.labelLarge,
-            color = colors.mute,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-
-    val pickerListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val maxListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp.coerceIn(180.dp, 420.dp)
-    LazyColumn(
-        state = pickerListState,
-        overscrollEffect = null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 120.dp, max = maxListHeight)
-            .absorbSheetInnerOverscroll(
-                canScrollBackward = { pickerListState.canScrollBackward },
-                canScrollForward = { pickerListState.canScrollForward }
-            )
-    ) {
-        items(subFolders, key = { it.absolutePath }) { dir ->
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
+        AnimatedVisibility(
+            visible = currentDir != rootDir && File(currentDir).parent != null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(140))
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(colors.line)
+                        .size(34.dp)
+                        .clip(FilesShapes.Pill)
+                        .background(colors.track)
+                        .clickable(role = Role.Button) {
+                            val parent = File(currentDir).parent ?: rootDir
+                            navDirection = -1
+                            currentDir = if (parent.startsWith(rootDir)) parent else rootDir
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = FilesIcons.ChevronLeft,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = colors.ink,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+        }
+        AnimatedContent(
+            targetState = displayCurrent,
+            transitionSpec = {
+                val dir = navDirection
+                (slideInHorizontally(tween(220)) { width -> dir * (width / 5) } + fadeIn(tween(200)))
+                    .togetherWith(
+                        slideOutHorizontally(tween(180)) { width -> -dir * (width / 5) } + fadeOut(tween(150))
+                    )
+            },
+            label = "folderPickerBreadcrumb"
+        ) { pathLabel ->
+            Text(
+                text = pathLabel,
+                style = FilesTypography.labelLarge,
+                color = colors.mute,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
+    val maxListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp.coerceIn(180.dp, 420.dp)
+    AnimatedContent(
+        targetState = currentDir,
+        transitionSpec = {
+            val dir = navDirection
+            (slideInHorizontally(tween(240)) { width -> dir * (width / 3) } + fadeIn(tween(220)))
+                .togetherWith(
+                    slideOutHorizontally(tween(200)) { width -> -dir * (width / 3) } + fadeOut(tween(160))
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) { currentDir = dir.absolutePath }
-                        .heightIn(min = 76.dp)
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
+        label = "folderPickerList"
+    ) { targetDir ->
+        val dirSubFolders = folderCache[targetDir].orEmpty()
+        val pickerListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(
+            state = pickerListState,
+            overscrollEffect = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 120.dp, max = maxListHeight)
+                .absorbSheetInnerOverscroll(
+                    canScrollBackward = { pickerListState.canScrollBackward },
+                    canScrollForward = { pickerListState.canScrollForward }
+                )
+        ) {
+            items(dirSubFolders, key = { it.absolutePath }) { dir ->
+                Column(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
-                            .clip(FilesShapes.SmallIconTile)
-                            .background(colors.folderColor),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(colors.line)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) {
+                                navDirection = 1
+                                currentDir = dir.absolutePath
+                            }
+                            .heightIn(min = 76.dp)
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(FilesShapes.SmallIconTile)
+                                .background(colors.folderColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = FilesIcons.Folder,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            text = dir.name,
+                            style = FilesTypography.bodyLarge,
+                            color = colors.ink,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Icon(
-                            imageVector = FilesIcons.Folder,
+                            imageVector = FilesIcons.ChevronRight,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            tint = colors.mute,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = dir.name,
-                        style = FilesTypography.bodyLarge,
-                        color = colors.ink,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        imageVector = FilesIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.mute,
-                        modifier = Modifier.size(16.dp)
-                    )
                 }
             }
         }

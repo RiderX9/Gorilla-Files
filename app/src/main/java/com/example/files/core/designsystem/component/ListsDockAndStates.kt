@@ -58,6 +58,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.example.files.R
@@ -375,6 +376,7 @@ fun FileTypeIconOrThumbnail(
                 .size(decodeWidthPx, decodeHeightPx)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
+                .crossfade(180)
                 .build()
         }
         val painter = rememberAsyncImagePainter(model = request)

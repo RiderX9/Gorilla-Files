@@ -663,6 +663,68 @@ fun FilesNavHost(
                 )
                 fileActionCallbacks.onOpenItem(fileItem)
             }
+        } else if (targetIntent.action == Intent.ACTION_SEND || targetIntent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val sharedUris = buildList<android.net.Uri> {
+                if (targetIntent.action == Intent.ACTION_SEND) {
+                    val stream = androidx.core.content.IntentCompat.getParcelableExtra(
+                        targetIntent,
+                        Intent.EXTRA_STREAM,
+                        android.net.Uri::class.java
+                    )
+                    if (stream != null) add(stream)
+                } else {
+                    val streams = androidx.core.content.IntentCompat.getParcelableArrayListExtra(
+                        targetIntent,
+                        Intent.EXTRA_STREAM,
+                        android.net.Uri::class.java
+                    )
+                    if (streams != null) addAll(streams)
+                }
+                if (isEmpty()) {
+                    val clip = targetIntent.clipData
+                    if (clip != null) {
+                        for (i in 0 until clip.itemCount) {
+                            clip.getItemAt(i).uri?.let { add(it) }
+                        }
+                    }
+                }
+            }.distinct()
+
+            if (sharedUris.isNotEmpty()) {
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+                dialogController.show(
+                    FileDialogRequest.PickFolderDestination(
+                        title = if (sharedUris.size == 1) "Save file to…" else "Save ${sharedUris.size} files to…",
+                        primaryButtonVerb = "Save here",
+                        initialPath = downloadsDir,
+                        onDestinationChosen = { destDir ->
+                            scope.launch {
+                                val savedPaths = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    saveSharedUrisToFolder(context, sharedUris, destDir)
+                                }
+                                if (savedPaths.isNotEmpty()) {
+                                    android.media.MediaScannerConnection.scanFile(
+                                        context,
+                                        savedPaths.toTypedArray(),
+                                        null,
+                                        null
+                                    )
+                                    storageRepository.refreshStorageBreakdown()
+                                    val folderName = java.io.File(destDir).name.ifBlank { "folder" }
+                                    toastState.show(
+                                        if (savedPaths.size == 1) "Saved to $folderName"
+                                        else "Saved ${savedPaths.size} files to $folderName"
+                                    )
+                                } else {
+                                    toastState.show("Could not save shared file")
+                                }
+                            }
+                        }
+                    )
+                )
+            } else {
+                toastState.show("No shared file found to save")
+            }
         }
     }
 
@@ -1662,4 +1724,68 @@ private fun navigateToDirectoryBreadcrumb(
             }
         }
     }
+}
+
+private fun saveSharedUrisToFolder(
+    context: android.content.Context,
+    uris: List<android.net.Uri>,
+    destDirPath: String
+): List<String> {
+    val destDir = java.io.File(destDirPath)
+    if (!destDir.exists()) destDir.mkdirs()
+    val saved = mutableListOf<String>()
+    for (uri in uris) {
+        val rawName = resolveSharedUriName(context, uri)
+        val dot = rawName.lastIndexOf('.')
+        val base = if (dot > 0) rawName.substring(0, dot) else rawName
+        val ext = if (dot > 0) rawName.substring(dot) else ""
+        var outFile = java.io.File(destDir, rawName)
+        var counter = 1
+        while (outFile.exists()) {
+            outFile = java.io.File(destDir, "$base ($counter)$ext")
+            counter++
+        }
+        val ok = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return@runCatching false
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            saved += outFile.absolutePath
+        } else {
+            runCatching { outFile.delete() }
+        }
+    }
+    return saved
+}
+
+private fun resolveSharedUriName(context: android.content.Context, uri: android.net.Uri): String {
+    var displayName: String? = null
+    if (uri.scheme == "content") {
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = cursor.getString(idx)
+                }
+            }
+        }
+    }
+    val raw = displayName?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        ?: "shared_${System.currentTimeMillis()}"
+    val sanitized = raw.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+    if (sanitized.contains('.')) return sanitized
+    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+    val ext = mime?.let { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+    return if (!ext.isNullOrBlank()) "$sanitized.$ext" else sanitized
 }

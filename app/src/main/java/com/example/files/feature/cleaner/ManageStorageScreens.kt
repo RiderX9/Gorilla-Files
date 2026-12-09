@@ -3,9 +3,13 @@ package com.example.files.feature.cleaner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +44,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -441,6 +447,22 @@ fun ManageStorageScreen(
 
                     Spacer(Modifier.height(16.dp))
 
+                    val reviewEnabled = homeState.apkCount > 0
+                    val reviewInteraction = remember { MutableInteractionSource() }
+                    var reviewPressed by remember { mutableStateOf(false) }
+                    val reviewScope = rememberCoroutineScope()
+                    val reviewCorner by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (reviewPressed && reviewEnabled) 12.dp else 21.dp,
+                        animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+                        label = "reviewFilesCorner"
+                    )
+                    val reviewScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (reviewPressed && reviewEnabled) 0.94f else 1f,
+                        animationSpec = com.example.files.core.designsystem.FilesMotionScheme.fastSpatialSpec(),
+                        label = "reviewFilesScale"
+                    )
+                    val reviewShape = RoundedCornerShape(reviewCorner)
+
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
@@ -448,17 +470,44 @@ fun ManageStorageScreen(
                         Box(
                             modifier = Modifier
                                 .height(42.dp)
-                                .pressScale(0.97f)
-                                .clip(FilesShapes.Pill)
-                                .background(if (homeState.apkCount > 0) colors.accent else colors.track)
-                                .clickable(enabled = homeState.apkCount > 0, role = Role.Button, onClick = onOpenInstallationFiles)
+                                .graphicsLayer {
+                                    scaleX = reviewScale
+                                    scaleY = reviewScale
+                                }
+                                .clip(reviewShape)
+                                .background(if (reviewEnabled) colors.accent else colors.track)
+                                .pointerInput(reviewEnabled) {
+                                    if (!reviewEnabled) return@pointerInput
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        val downAt = android.os.SystemClock.uptimeMillis()
+                                        reviewPressed = true
+                                        val up = waitForUpOrCancellation()
+                                        val elapsed = android.os.SystemClock.uptimeMillis() - downAt
+                                        if (up != null && elapsed < 90L) {
+                                            reviewScope.launch {
+                                                kotlinx.coroutines.delay(90L - elapsed)
+                                                reviewPressed = false
+                                            }
+                                        } else {
+                                            reviewPressed = false
+                                        }
+                                    }
+                                }
+                                .clickable(
+                                    interactionSource = reviewInteraction,
+                                    indication = null,
+                                    enabled = reviewEnabled,
+                                    role = Role.Button,
+                                    onClick = onOpenInstallationFiles
+                                )
                                 .padding(horizontal = 24.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "Review files",
                                 style = FilesTypography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                                color = if (homeState.apkCount > 0) colors.accentInk else colors.mute
+                                color = if (reviewEnabled) colors.accentInk else colors.mute
                             )
                         }
                     }

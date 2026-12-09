@@ -158,6 +158,7 @@ interface VaultRepository {
 }
 
 interface AppsRepository {
+    fun getCachedInstalledApps(): List<InstalledAppInfo> = emptyList()
     fun observeInstalledApps(): Flow<List<InstalledAppInfo>>
     fun observeApkFiles(): Flow<List<FileItem>>
     suspend fun refreshApps()

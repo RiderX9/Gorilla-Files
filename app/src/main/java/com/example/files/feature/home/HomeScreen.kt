@@ -1,6 +1,24 @@
 package com.example.files.feature.home
 
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.files.core.designsystem.component.FilesBottomSheet
+import com.example.files.core.designsystem.component.FilesPillButton
+import com.example.files.core.designsystem.component.FilesWavyLinearProgressIndicator
+import com.example.files.core.designsystem.component.LocalBottomSheetDismiss
+import com.example.files.core.designsystem.component.PillButtonStyle
+import com.example.files.core.designsystem.component.absorbSheetInnerOverscroll
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import java.io.File
+import java.io.FileOutputStream
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -202,14 +220,33 @@ fun HomeScreen(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = 1)
     var topMenuOpen by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateRelease?>(null) }
     var isReordering by remember { mutableStateOf(false) }
-    var draftOrder by remember {
-        mutableStateOf(HomeCardId.normalizeOrder(uiState.settings.homeCardOrder))
-    }
-    LaunchedEffect(uiState.settings.homeCardOrder) {
-        if (!isReordering) {
-            draftOrder = HomeCardId.normalizeOrder(uiState.settings.homeCardOrder)
+
+    LaunchedEffect(Unit) {
+        if (!hasAutoCheckedUpdateThisSession) {
+            hasAutoCheckedUpdateThisSession = true
+            delay(700L)
+            val update = fetchLatestGithubUpdate()
+            if (update != null) {
+                availableUpdate = update
+            }
         }
+    }
+    val savedOrder = remember(uiState.settings.homeCardOrder) {
+        HomeCardId.normalizeOrder(uiState.settings.homeCardOrder)
+    }
+    var draftOrder by remember { mutableStateOf(savedOrder) }
+    var pendingCommittedOrder by remember { mutableStateOf<List<HomeCardId>?>(null) }
+    LaunchedEffect(savedOrder) {
+        if (pendingCommittedOrder == savedOrder) {
+            pendingCommittedOrder = null
+        }
+    }
+    val displayedOrder = when {
+        isReordering -> draftOrder
+        pendingCommittedOrder != null -> pendingCommittedOrder!!
+        else -> savedOrder
     }
     var draggingCardId by remember { mutableStateOf<HomeCardId?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -220,6 +257,7 @@ fun HomeScreen(
     BackHandler(enabled = isReordering) {
         draggingCardId = null
         dragOffsetY = 0f
+        pendingCommittedOrder = draftOrder
         isReordering = false
         onUpdateHomeCardOrder(draftOrder)
     }
@@ -463,6 +501,7 @@ fun HomeScreen(
                                             haptics.selectionTick()
                                             draggingCardId = null
                                             dragOffsetY = 0f
+                                            pendingCommittedOrder = draftOrder
                                             isReordering = false
                                             onUpdateHomeCardOrder(draftOrder)
                                         }
@@ -487,25 +526,27 @@ fun HomeScreen(
                 }
 
                 items(
-                    items = if (uiState.isInitialLoading) emptyList() else draftOrder,
+                    items = if (uiState.isInitialLoading) emptyList() else displayedOrder,
                     key = { it.name }
                 ) { cardId ->
-                    val index = draftOrder.indexOf(cardId)
+                    val index = displayedOrder.indexOf(cardId)
                     val isDragging = draggingCardId == cardId
                     val dragScale by animateFloatAsState(
                         targetValue = if (isDragging) 1.03f else 1f,
                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                         label = "homeCardDragScale"
                     )
-                    val baseModifier = when {
-                        isDragging -> Modifier.zIndex(1f)
-                        isReordering -> Modifier.animateItem(
+                    val baseModifier = if (isDragging) {
+                        Modifier.zIndex(1f)
+                    } else {
+                        Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
                             placementSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         )
-                        else -> Modifier
                     }
 
                     val reorderBorderAlpha by animateFloatAsState(
@@ -527,19 +568,11 @@ fun HomeScreen(
                                 scaleY = dragScale
                                 shadowElevation = if (isDragging) 16f else 0f
                             }
-                            .then(
-                                if (reorderBorderAlpha > 0.01f) {
-                                    Modifier
-                                        .clip(FilesShapes.ListCard)
-                                        .border(
-                                            width = if (isDragging) 2.dp else 1.dp,
-                                            color = (if (isDragging) colors.accent else colors.line.copy(alpha = 0.45f))
-                                                .copy(alpha = (if (isDragging) 1f else 0.45f) * reorderBorderAlpha),
-                                            shape = FilesShapes.ListCard
-                                        )
-                                } else {
-                                    Modifier
-                                }
+                            .border(
+                                width = if (isDragging) 2.dp else 1.dp,
+                                color = (if (isDragging) colors.accent else colors.line.copy(alpha = 0.45f))
+                                    .copy(alpha = (if (isDragging) 1f else 0.45f) * reorderBorderAlpha),
+                                shape = FilesShapes.ListCard
                             )
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -730,28 +763,19 @@ fun HomeScreen(
                             onDismissRequest = { topMenuOpen = false },
                             actions = listOf(
                                 PopupMenuAction("Settings") { onOpenSettings() },
-                                PopupMenuAction("Reorder") { isReordering = true },
+                                PopupMenuAction("Reorder") {
+                                    draftOrder = pendingCommittedOrder ?: savedOrder
+                                    isReordering = true
+                                },
                                 PopupMenuAction(stringResource(R.string.action_refresh)) { onRefresh() },
                                 PopupMenuAction(if (isCheckingUpdate) "Checking…" else "Check for Updates") {
                                     if (!isCheckingUpdate) {
                                         isCheckingUpdate = true
                                         scope.launch {
-                                            val latestTag = withContext(Dispatchers.IO) {
-                                                runCatching {
-                                                    val conn = (URL("https://api.github.com/repos/RiderX9/Gorilla-Files/releases/latest").openConnection() as HttpURLConnection).apply {
-                                                        connectTimeout = 5000
-                                                        readTimeout = 5000
-                                                        setRequestProperty("Accept", "application/vnd.github+json")
-                                                    }
-                                                    if (conn.responseCode == 200) {
-                                                        val json = conn.inputStream.bufferedReader().use { it.readText() }
-                                                        JSONObject(json).optString("tag_name").takeIf { it.isNotBlank() }
-                                                    } else null
-                                                }.getOrNull()
-                                            }
+                                            val update = fetchLatestGithubUpdate()
                                             isCheckingUpdate = false
-                                            if (latestTag != null && latestTag.trimStart('v', 'V') != BuildConfig.VERSION_NAME) {
-                                                onShowToast("Update available: $latestTag")
+                                            if (update != null) {
+                                                availableUpdate = update
                                             } else {
                                                 onShowToast("You are on the latest version")
                                             }
@@ -772,6 +796,12 @@ fun HomeScreen(
             )
         }
     }
+
+    AppUpdateBottomSheet(
+        update = availableUpdate,
+        onDismiss = { availableUpdate = null },
+        onShowToast = onShowToast
+    )
 }
 
 @Composable
@@ -1463,6 +1493,353 @@ private fun UtilitiesGrid(
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+private var hasAutoCheckedUpdateThisSession = false
+
+private data class AppUpdateRelease(
+    val tagName: String,
+    val changelog: String,
+    val apkUrl: String?,
+    val apkSizeBytes: Long,
+    val htmlUrl: String
+)
+
+private fun isRemoteVersionNewer(remoteTag: String, localVersion: String): Boolean {
+    val remoteParts = remoteTag.trimStart('v', 'V').substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }
+    val localParts = localVersion.trimStart('v', 'V').substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }
+    if (remoteParts.isEmpty() || localParts.isEmpty()) return false
+    val maxLen = maxOf(remoteParts.size, localParts.size)
+    for (i in 0 until maxLen) {
+        val r = remoteParts.getOrElse(i) { 0 }
+        val l = localParts.getOrElse(i) { 0 }
+        if (r > l) return true
+        if (r < l) return false
+    }
+    return false
+}
+
+private suspend fun fetchLatestGithubUpdate(): AppUpdateRelease? = withContext(Dispatchers.IO) {
+    runCatching {
+        val conn = (URL("https://api.github.com/repos/RiderX9/Gorilla-Files/releases/latest").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000
+            readTimeout = 5000
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (conn.responseCode != 200) return@runCatching null
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val tag = json.optString("tag_name").takeIf { it.isNotBlank() } ?: return@runCatching null
+            if (!isRemoteVersionNewer(tag, BuildConfig.VERSION_NAME)) return@runCatching null
+            val body = json.optString("body").trim()
+                .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
+                .replace("**", "")
+                .ifBlank { "Bug fixes and improvements." }
+            val htmlUrl = json.optString("html_url").ifBlank {
+                "https://github.com/RiderX9/Gorilla-Files/releases/tag/$tag"
+            }
+            var apkUrl: String? = null
+            var apkSize = 0L
+            val assets = json.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
+                        apkSize = asset.optLong("size", 0L)
+                        break
+                    }
+                }
+            }
+            AppUpdateRelease(
+                tagName = tag,
+                changelog = body,
+                apkUrl = apkUrl,
+                apkSizeBytes = apkSize,
+                htmlUrl = htmlUrl
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+}
+
+@Composable
+private fun AppUpdateBottomSheet(
+    update: AppUpdateRelease?,
+    onDismiss: () -> Unit,
+    onShowToast: (String) -> Unit
+) {
+    val colors = FilesTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var isDownloading by remember(update?.tagName) { mutableStateOf(false) }
+    var downloadProgress by remember(update?.tagName) { mutableFloatStateOf(0f) }
+    var downloadedBytes by remember(update?.tagName) { mutableStateOf(0L) }
+    var totalBytes by remember(update?.tagName) { mutableStateOf(update?.apkSizeBytes ?: 0L) }
+    var downloadedFile by remember(update?.tagName) { mutableStateOf<File?>(null) }
+    var downloadJob by remember(update?.tagName) { mutableStateOf<Job?>(null) }
+
+    FilesBottomSheet(
+        visible = update != null,
+        onDismissRequest = {
+            if (!isDownloading) onDismiss()
+        }
+    ) {
+        update?.let { release ->
+            val animatedDismiss = LocalBottomSheetDismiss.current ?: onDismiss
+            val currentVer = "v${BuildConfig.VERSION_NAME.substringBefore('-')}"
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Update available",
+                    style = FilesTypography.titleLarge,
+                    color = colors.ink
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(FilesShapes.Pill)
+                        .background(colors.accent.copy(alpha = 0.16f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "$currentVer → ${release.tagName}",
+                        style = FilesTypography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.seeAllAccent
+                    )
+                }
+            }
+
+            if (release.apkSizeBytes > 0L) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "APK size · ${FileFormatters.formatBytes(release.apkSizeBytes)}",
+                    style = FilesTypography.bodySmall,
+                    color = colors.mute,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            val changelogScroll = rememberScrollState()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (colors.isDark) colors.track else colors.bg)
+                    .padding(14.dp)
+                    .absorbSheetInnerOverscroll(
+                        canScrollBackward = { changelogScroll.canScrollBackward },
+                        canScrollForward = { changelogScroll.canScrollForward }
+                    )
+                    .verticalScroll(
+                        state = changelogScroll,
+                        overscrollEffect = null
+                    )
+            ) {
+                Text(
+                    text = release.changelog,
+                    style = FilesTypography.bodyMedium,
+                    color = colors.ink
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            when {
+                isDownloading -> {
+                    val clamped = downloadProgress.coerceIn(0f, 1f)
+                    val pct = (clamped * 100f).roundToInt()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val sizeText = if (totalBytes > 0L) {
+                            "${FileFormatters.formatBytes(downloadedBytes)} / ${FileFormatters.formatBytes(totalBytes)}"
+                        } else {
+                            FileFormatters.formatBytes(downloadedBytes)
+                        }
+                        Text(
+                            text = "Downloading… $sizeText",
+                            style = FilesTypography.bodyMedium,
+                            color = colors.mute
+                        )
+                        Text(
+                            text = "$pct%",
+                            style = FilesTypography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = colors.seeAllAccent
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    FilesWavyLinearProgressIndicator(
+                        progress = clamped,
+                        color = colors.accent,
+                        trackColor = colors.track,
+                        strokeWidth = 6.dp,
+                        waveAmplitude = 2.5.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    FilesPillButton(
+                        text = stringResource(R.string.action_cancel),
+                        style = PillButtonStyle.GHOST,
+                        onClick = {
+                            downloadJob?.cancel()
+                            downloadJob = null
+                            isDownloading = false
+                            downloadProgress = 0f
+                        }
+                    )
+                }
+
+                downloadedFile != null -> {
+                    val apkFile = downloadedFile!!
+                    Text(
+                        text = "Ready to install · Downloads/${apkFile.name}",
+                        style = FilesTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = colors.seeAllAccent,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FilesPillButton(
+                        text = "Install",
+                        style = PillButtonStyle.ACCENT,
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !context.packageManager.canRequestPackageInstalls()
+                            ) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                                onShowToast("Allow installing unknown apps, then tap Install")
+                                return@FilesPillButton
+                            }
+                            runCatching {
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    BuildConfig.FILE_PROVIDER_AUTHORITY,
+                                    apkFile
+                                )
+                                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "application/vnd.android.package-archive")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(installIntent)
+                            }.onFailure {
+                                onShowToast("Could not launch installer")
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FilesPillButton(
+                        text = stringResource(R.string.action_close),
+                        style = PillButtonStyle.GHOST,
+                        onClick = animatedDismiss
+                    )
+                }
+
+                else -> {
+                    FilesPillButton(
+                        text = if (release.apkUrl != null) "Download" else "View on GitHub",
+                        style = PillButtonStyle.ACCENT,
+                        onClick = {
+                            val url = release.apkUrl
+                            if (url == null) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                                animatedDismiss()
+                                return@FilesPillButton
+                            }
+                            isDownloading = true
+                            downloadProgress = 0f
+                            downloadedBytes = 0L
+                            totalBytes = release.apkSizeBytes
+                            downloadJob = scope.launch {
+                                val resultFile = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                                        downloadsDir.mkdirs()
+                                        val safeTag = release.tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                        val target = File(downloadsDir, "GorillaFiles-$safeTag.apk")
+                                        val tmp = File(downloadsDir, "GorillaFiles-$safeTag.apk.tmp")
+                                        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                                            connectTimeout = 15_000
+                                            readTimeout = 30_000
+                                            instanceFollowRedirects = true
+                                        }
+                                        try {
+                                            if (conn.responseCode !in 200..299) return@runCatching null
+                                            val contentLen = conn.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
+                                            if (contentLen > 0L) totalBytes = contentLen
+                                            var copied = 0L
+                                            val buf = ByteArray(16_384)
+                                            conn.inputStream.use { input ->
+                                                FileOutputStream(tmp).use { output ->
+                                                    while (true) {
+                                                        val n = input.read(buf)
+                                                        if (n <= 0) break
+                                                        output.write(buf, 0, n)
+                                                        copied += n
+                                                        downloadedBytes = copied
+                                                        if (contentLen > 0L) {
+                                                            downloadProgress = (copied.toFloat() / contentLen.toFloat()).coerceIn(0f, 1f)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (target.exists()) target.delete()
+                                            if (tmp.renameTo(target)) target else tmp
+                                        } catch (e: Throwable) {
+                                            tmp.delete()
+                                            throw e
+                                        } finally {
+                                            conn.disconnect()
+                                        }
+                                    }.getOrNull()
+                                }
+                                isDownloading = false
+                                if (resultFile != null && resultFile.exists()) {
+                                    downloadProgress = 1f
+                                    downloadedFile = resultFile
+                                } else {
+                                    onShowToast("Download failed")
+                                }
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FilesPillButton(
+                        text = "Later",
+                        style = PillButtonStyle.GHOST,
+                        onClick = animatedDismiss
                     )
                 }
             }

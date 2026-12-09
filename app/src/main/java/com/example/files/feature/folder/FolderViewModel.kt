@@ -93,6 +93,10 @@ class FolderViewModel @Inject constructor(
             memorySnapshotCache["cat_${category.name}"] = items
         }
 
+        fun setCachedRecent(items: List<FileItem>) {
+            memorySnapshotCache["recent"] = items
+        }
+
         fun setCachedDirectory(path: String, items: List<FileItem>) {
             memorySnapshotCache["dir_$path"] = items
         }
@@ -323,28 +327,11 @@ class FolderViewModel @Inject constructor(
 
         val effectiveSortBy = userSort ?: env.settings.sortBy
 
-        val folderFilters = if (currentMode is FolderMode.Category) {
-            rawItems
-                .asSequence()
-                .filter { env.settings.showHiddenFiles || !it.isHidden }
-                .groupBy { it.parentPath }
-                .map { (parentPath, group) ->
-                    val label = java.io.File(parentPath).name
-                        .ifBlank { group.firstOrNull()?.parentDisplayName.orEmpty() }
-                        .ifBlank { "Internal storage" }
-                    CategoryFolderFilter(
-                        path = parentPath,
-                        label = label,
-                        count = group.size
-                    )
-                }
-                .sortedWith(
-                    compareByDescending<CategoryFolderFilter> { it.count }
-                        .thenBy { it.label.lowercase() }
-                )
-        } else {
-            emptyList()
-        }
+        val folderFilters = computeCategoryFolderFilters(
+            mode = currentMode,
+            rawItems = rawItems,
+            showHiddenFiles = env.settings.showHiddenFiles
+        )
 
         val activeFolderFilterPath = if (
             currentMode is FolderMode.Category &&
@@ -429,16 +416,49 @@ class FolderViewModel @Inject constructor(
                             showExtensions = defaultSettings.showFileExtensions
                         )
                     }
+                val initialFolderFilters = computeCategoryFolderFilters(
+                    mode = initialTargetMode,
+                    rawItems = lastKnownItems,
+                    showHiddenFiles = defaultSettings.showHiddenFiles
+                )
                 FolderUiState(
                     mode = initialTargetMode,
                     rawItems = lastKnownItems,
+                    allSortedItems = initialSorted,
                     sortedItems = initialSorted,
+                    folderFilters = initialFolderFilters,
                     visibleTotalCount = initialSorted.size,
                     isLoading = lastKnownItems.isEmpty(),
                     settings = defaultSettings.copy(sortBy = initialSort)
                 )
             }
         )
+
+    private fun computeCategoryFolderFilters(
+        mode: FolderMode?,
+        rawItems: List<FileItem>,
+        showHiddenFiles: Boolean
+    ): List<CategoryFolderFilter> {
+        if (mode !is FolderMode.Category || rawItems.isEmpty()) return emptyList()
+        return rawItems
+            .asSequence()
+            .filter { showHiddenFiles || !it.isHidden }
+            .groupBy { it.parentPath }
+            .map { (parentPath, group) ->
+                val label = java.io.File(parentPath).name
+                    .ifBlank { group.firstOrNull()?.parentDisplayName.orEmpty() }
+                    .ifBlank { "Internal storage" }
+                CategoryFolderFilter(
+                    path = parentPath,
+                    label = label,
+                    count = group.size
+                )
+            }
+            .sortedWith(
+                compareByDescending<CategoryFolderFilter> { it.count }
+                    .thenBy { it.label.lowercase() }
+            )
+    }
 
     private fun defaultSortFor(mode: FolderMode?, fallback: SortField): SortField = when (mode) {
         is FolderMode.Category -> when (mode.category) {

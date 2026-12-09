@@ -105,9 +105,12 @@ class AppsViewModel @Inject constructor(
 
     val listScrollPosition = PersistedScrollPosition()
 
+    private val initialCachedApps = appsRepository.getCachedInstalledApps()
+
     private val localState = MutableStateFlow(
         LocalFilterState(
-            hasUsageAccess = appsRepository.hasUsageStatsPermission()
+            hasUsageAccess = appsRepository.hasUsageStatsPermission(),
+            isInitialLoadComplete = initialCachedApps.isNotEmpty()
         )
     )
 
@@ -142,18 +145,26 @@ class AppsViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AppsUiState(hasUsageAccess = appsRepository.hasUsageStatsPermission())
+        initialValue = buildUiState(
+            allApps = initialCachedApps,
+            apkFiles = emptyList(),
+            settings = AppSettings(),
+            isRootAvailable = rootRepository.isRootAvailable.value,
+            local = localState.value
+        )
     )
 
     init {
-        viewModelScope.launch {
-            // Mark initial load settled once refreshApps completes even on minimal profiles
-            runCatching { appsRepository.refreshApps() }
-            localState.update {
-                it.copy(
-                    hasUsageAccess = appsRepository.hasUsageStatsPermission(),
-                    isInitialLoadComplete = true
-                )
+        if (initialCachedApps.isEmpty()) {
+            viewModelScope.launch {
+                // Mark initial load settled once refreshApps completes even on minimal profiles
+                runCatching { appsRepository.refreshApps() }
+                localState.update {
+                    it.copy(
+                        hasUsageAccess = appsRepository.hasUsageStatsPermission(),
+                        isInitialLoadComplete = true
+                    )
+                }
             }
         }
     }

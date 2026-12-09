@@ -41,8 +41,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -116,6 +118,17 @@ class HomeViewModel @Inject constructor(
     private val _selectedRamPackages = MutableStateFlow<Set<String>>(emptySet())
     private val _cleanedThisSession = MutableStateFlow<Set<String>>(emptySet())
 
+    private val homeCachePrefs = context.getSharedPreferences("home_snapshot_cache", Context.MODE_PRIVATE)
+    private var cachedUserAppsCount: Int = homeCachePrefs.getInt("user_apps_count", 0)
+    private var cachedCleanableBytes: Long = homeCachePrefs.getLong("cleanable_bytes", 0L)
+    private var cachedCategoryCounts: Map<FileCategory, Int> = buildMap {
+        for (cat in FileCategory.entries) {
+            val count = homeCachePrefs.getInt("cat_${cat.name}", -1)
+            if (count >= 0) put(cat, count)
+        }
+    }
+    private var hasSeenCleanerScan = false
+
     private data class StorageSnapshot(
         val breakdown: StorageBreakdown,
         val categoryCounts: Map<FileCategory, Int>,
@@ -134,15 +147,36 @@ class HomeViewModel @Inject constructor(
 
     private val storageSnapshotFlow = combine(
         storageRepository.observeStorageBreakdown().onStart { emit(StorageBreakdown()) },
-        storageRepository.observeCategoryCounts().onStart { emit(emptyMap()) },
+        storageRepository.observeCategoryCounts().map<Map<FileCategory, Int>, Map<FileCategory, Int>?> { it }.onStart { emit(null) },
         storageRepository.observeRecentFiles(limit = 30),
-        appsRepository.observeInstalledApps().onStart { emit(emptyList()) }
-    ) { breakdown, counts, recents, installedApps ->
+        appsRepository.observeInstalledApps()
+            .filter { it.isNotEmpty() }
+            .map<_, Int?> { apps -> apps.count { !it.isSystemApp } }
+            .onStart { emit(null) }
+    ) { breakdown, counts, recents, userAppsCount ->
+        val resolvedCounts = if (counts != null) {
+            cachedCategoryCounts = counts
+            homeCachePrefs.edit().apply {
+                for (cat in FileCategory.entries) {
+                    putInt("cat_${cat.name}", counts[cat] ?: 0)
+                }
+            }.apply()
+            counts
+        } else {
+            cachedCategoryCounts
+        }
+        val resolvedAppsCount = if (userAppsCount != null) {
+            cachedUserAppsCount = userAppsCount
+            homeCachePrefs.edit().putInt("user_apps_count", userAppsCount).apply()
+            userAppsCount
+        } else {
+            cachedUserAppsCount
+        }
         StorageSnapshot(
             breakdown = breakdown,
-            categoryCounts = counts,
+            categoryCounts = resolvedCounts,
             recentFiles = recents,
-            userAppsCount = installedApps.count { !it.isSystemApp }
+            userAppsCount = resolvedAppsCount
         )
     }.flowOn(dispatcherProvider.default)
 
@@ -179,12 +213,29 @@ class HomeViewModel @Inject constructor(
         cleanerRepository.scanState,
         appsRepository.observeApkFiles().onStart { emit(emptyList()) }
     ) { trashItems, vaultItems, vaultUnlocked, scanState, apkFiles ->
+        if (scanState.isScanning) {
+            hasSeenCleanerScan = true
+        }
+        val resolvedCleanableBytes = when {
+            scanState.candidates.isNotEmpty() -> {
+                val bytes = scanState.candidates.sumOf { it.file.sizeBytes }
+                cachedCleanableBytes = bytes
+                homeCachePrefs.edit().putLong("cleanable_bytes", bytes).apply()
+                bytes
+            }
+            hasSeenCleanerScan && !scanState.isScanning -> {
+                cachedCleanableBytes = 0L
+                homeCachePrefs.edit().putLong("cleanable_bytes", 0L).apply()
+                0L
+            }
+            else -> cachedCleanableBytes
+        }
         UtilitiesSnapshot(
             trashCount = trashItems.size,
             trashBytes = trashItems.sumOf { it.sizeBytes },
             vaultCount = vaultItems.size,
             isVaultUnlocked = vaultUnlocked,
-            cleanableBytes = scanState.candidates.sumOf { it.file.sizeBytes },
+            cleanableBytes = resolvedCleanableBytes,
             apkFiles = apkFiles
         )
     }.flowOn(dispatcherProvider.default)
@@ -227,7 +278,11 @@ class HomeViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
-            initialValue = HomeUiState()
+            initialValue = HomeUiState(
+                categoryCounts = cachedCategoryCounts,
+                userAppsCount = cachedUserAppsCount,
+                cleanableBytes = cachedCleanableBytes
+            )
         )
 
     init {
@@ -249,8 +304,32 @@ class HomeViewModel @Inject constructor(
             _memory.value = snapshot
             _selectedRamPackages.value = snapshot.runningApps.mapTo(LinkedHashSet()) { it.packageName }
             runCatching { storageRepository.refreshStorageBreakdown() }
-            if (PermissionHelper.hasAllFilesAccess(context) && !cleanerRepository.scanState.value.isScanning) {
-                runCatching { cleanerRepository.runScan() }
+            if (PermissionHelper.hasAllFilesAccess(context)) {
+                kotlinx.coroutines.delay(350L)
+                runCatching {
+                    val recents = storageRepository.observeRecentFiles(limit = 100).first()
+                    if (recents.isNotEmpty()) {
+                        com.example.files.feature.folder.FolderViewModel.setCachedRecent(recents)
+                    }
+                }
+                listOf(
+                    FileCategory.IMAGES,
+                    FileCategory.VIDEOS,
+                    FileCategory.AUDIO,
+                    FileCategory.DOCUMENTS,
+                    FileCategory.DOWNLOADS,
+                    FileCategory.ARCHIVES
+                ).forEach { category ->
+                    runCatching {
+                        val res = storageRepository.observeCategoryFiles(category).first()
+                        if (res is com.example.files.core.common.AppResult.Success && res.data.isNotEmpty()) {
+                            com.example.files.feature.folder.FolderViewModel.setCachedItems(category, res.data)
+                        }
+                    }
+                }
+                if (!cleanerRepository.scanState.value.isScanning) {
+                    runCatching { cleanerRepository.runScan() }
+                }
             }
         }
     }
