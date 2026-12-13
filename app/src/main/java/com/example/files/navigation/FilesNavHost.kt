@@ -466,12 +466,19 @@ fun FilesNavHost(
                     URLDecoder.decode(it, StandardCharsets.UTF_8.name())
                 } ?: Environment.getExternalStorageDirectory().absolutePath
 
-                val hasRootOnlySource = clipboard.items.any { item ->
-                    val f = File(item.path)
-                    !f.exists() || !f.canRead()
-                }
-                if (hasRootOnlySource) {
+                val hasRoot = rootRepository.isRootAvailable.value ||
+                    com.topjohnwu.superuser.Shell.getCachedShell()?.isRoot == true
+                val needsRootPaste = hasRoot && (
+                    com.example.files.data.storage.StoragePathsAndSafHelper.isRestrictedAndroidSubtree(currentPath) ||
+                        clipboard.items.any { item ->
+                            val f = File(item.path)
+                            com.example.files.data.storage.StoragePathsAndSafHelper.isRestrictedAndroidSubtree(item.path) ||
+                                !f.exists() || !f.canRead()
+                        }
+                    )
+                if (needsRootPaste) {
                     val isMove = clipboard.mode == ClipboardMode.CUT
+                    val srcParents = clipboard.items.mapNotNull { File(it.path).parent }.distinct()
                     fileOperationManager.clearClipboard()
                     toastState.show("Pasting items…")
                     scope.launch {
@@ -481,6 +488,11 @@ fun FilesNavHost(
                             isMove = isMove
                         )) {
                             is com.example.files.core.common.AppResult.Success -> {
+                                val affected = buildList {
+                                    add(currentPath)
+                                    if (isMove) addAll(srcParents)
+                                }.distinct()
+                                storageRepository.notifyPathsChanged(*affected.toTypedArray())
                                 val verb = if (isMove) "Moved" else "Copied"
                                 toastState.show("$verb ${res.data} item${if (res.data == 1) "" else "s"}")
                             }
@@ -1514,12 +1526,59 @@ fun FilesNavHost(
                 }
             },
             onConfirmTrash = { items ->
-                fileOperationManager.enqueueTrash(items)
-                toastState.show("Moved ${items.size} item${if (items.size == 1) "" else "s"} to Recycle bin")
+                val hasRoot = rootRepository.isRootAvailable.value ||
+                    com.topjohnwu.superuser.Shell.getCachedShell()?.isRoot == true
+                val (rootItems, normalItems) = items.partition { item ->
+                    hasRoot && (
+                        com.example.files.data.storage.StoragePathsAndSafHelper.isRestrictedAndroidSubtree(item.path) ||
+                            !File(item.path).let { it.exists() && it.canWrite() }
+                        )
+                }
+                if (normalItems.isNotEmpty()) {
+                    fileOperationManager.enqueueTrash(normalItems)
+                    toastState.show("Moved ${normalItems.size} item${if (normalItems.size == 1) "" else "s"} to Recycle bin")
+                }
+                if (rootItems.isNotEmpty()) {
+                    dialogController.show(FileDialogRequest.ConfirmPermanentDelete(items = rootItems))
+                }
             },
             onConfirmPermanentDelete = { items ->
-                fileOperationManager.enqueuePermanentDelete(items)
-                toastState.show("Deleted ${items.size} items permanently")
+                val hasRoot = rootRepository.isRootAvailable.value ||
+                    com.topjohnwu.superuser.Shell.getCachedShell()?.isRoot == true
+                val (rootItems, normalItems) = items.partition { item ->
+                    hasRoot && (
+                        com.example.files.data.storage.StoragePathsAndSafHelper.isRestrictedAndroidSubtree(item.path) ||
+                            !File(item.path).let { it.exists() && it.canWrite() }
+                        )
+                }
+                if (normalItems.isNotEmpty()) {
+                    fileOperationManager.enqueuePermanentDelete(normalItems)
+                    toastState.show("Deleted ${normalItems.size} item${if (normalItems.size == 1) "" else "s"} permanently")
+                }
+                if (rootItems.isNotEmpty()) {
+                    scope.launch {
+                        var deleted = 0
+                        var lastError: String? = null
+                        val parents = LinkedHashSet<String>()
+                        for (item in rootItems) {
+                            when (val res = rootRepository.deleteRootPath(item.path)) {
+                                is AppResult.Success -> {
+                                    deleted++
+                                    File(item.path).parent?.let { parents.add(it) }
+                                }
+                                is AppResult.Error -> lastError = res.message
+                            }
+                        }
+                        if (parents.isNotEmpty()) {
+                            storageRepository.notifyPathsChanged(*parents.toTypedArray())
+                        }
+                        if (deleted > 0) {
+                            toastState.show("Deleted $deleted item${if (deleted == 1) "" else "s"} permanently")
+                        } else if (lastError != null) {
+                            toastState.show("Delete failed: $lastError")
+                        }
+                    }
+                }
             },
             onCompressSubmitted = { items, destDir, baseName, format, pwd ->
                 fileOperationManager.enqueueCompress(
@@ -1547,6 +1606,27 @@ fun FilesNavHost(
                     text = hash,
                     toastText = "$label copied to clipboard"
                 ) { msg -> toastState.show(msg) }
+            },
+            onListSubfolders = { dirPath ->
+                val isRestricted = com.example.files.data.storage.StoragePathsAndSafHelper.isRestrictedAndroidSubtree(dirPath)
+                val hasRoot = rootRepository.isRootAvailable.value ||
+                    com.topjohnwu.superuser.Shell.getCachedShell()?.isRoot == true
+                if (isRestricted && hasRoot) {
+                    val res = rootRepository.listRootDirectory(dirPath)
+                    if (res is AppResult.Success) {
+                        res.data
+                            .filter { it.isDirectory && !it.name.startsWith(".") && it.name != ".files_trash" }
+                            .sortedBy { it.name.lowercase() }
+                            .map { File(it.path) }
+                    } else {
+                        emptyList()
+                    }
+                } else {
+                    File(dirPath).listFiles()
+                        ?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != ".files_trash" }
+                        ?.sortedBy { it.name.lowercase() }
+                        ?: emptyList()
+                }
             }
         )
 

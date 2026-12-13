@@ -17,6 +17,7 @@ import com.example.files.core.designsystem.component.PillButtonStyle
 import com.example.files.core.designsystem.component.absorbSheetInnerOverscroll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
 import androidx.activity.compose.BackHandler
@@ -1510,7 +1511,7 @@ private data class AppUpdateRelease(
     val htmlUrl: String
 )
 
-private fun isRemoteVersionNewer(remoteTag: String, localVersion: String): Boolean {
+internal fun isRemoteVersionNewer(remoteTag: String, localVersion: String): Boolean {
     val remoteParts = remoteTag.trimStart('v', 'V').substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }
     val localParts = localVersion.trimStart('v', 'V').substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }
     if (remoteParts.isEmpty() || localParts.isEmpty()) return false
@@ -1525,17 +1526,17 @@ private fun isRemoteVersionNewer(remoteTag: String, localVersion: String): Boole
 }
 
 private suspend fun fetchLatestGithubUpdate(): AppUpdateRelease? = withContext(Dispatchers.IO) {
-    runCatching {
+    try {
         val conn = (URL("https://api.github.com/repos/RiderX9/Gorilla-Files/releases/latest").openConnection() as HttpURLConnection).apply {
             connectTimeout = 5000
             readTimeout = 5000
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         try {
-            if (conn.responseCode != 200) return@runCatching null
+            if (conn.responseCode != 200) return@withContext null
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val tag = json.optString("tag_name").takeIf { it.isNotBlank() } ?: return@runCatching null
-            if (!isRemoteVersionNewer(tag, BuildConfig.VERSION_NAME)) return@runCatching null
+            val tag = json.optString("tag_name").takeIf { it.isNotBlank() } ?: return@withContext null
+            if (!isRemoteVersionNewer(tag, BuildConfig.VERSION_NAME)) return@withContext null
             val body = json.optString("body").trim()
                 .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
                 .replace("**", "")
@@ -1567,7 +1568,11 @@ private suspend fun fetchLatestGithubUpdate(): AppUpdateRelease? = withContext(D
         } finally {
             conn.disconnect()
         }
-    }.getOrNull()
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        null
+    }
 }
 
 @Composable
@@ -1783,47 +1788,72 @@ private fun AppUpdateBottomSheet(
                             downloadedBytes = 0L
                             totalBytes = release.apkSizeBytes
                             downloadJob = scope.launch {
-                                val resultFile = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                                        downloadsDir.mkdirs()
+                                val resultFile = try {
+                                    withContext(Dispatchers.IO) {
+                                        val updatesDir = File(context.cacheDir, "updates")
+                                        updatesDir.mkdirs()
                                         val safeTag = release.tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                                        val target = File(downloadsDir, "GorillaFiles-$safeTag.apk")
-                                        val tmp = File(downloadsDir, "GorillaFiles-$safeTag.apk.tmp")
+                                        val target = File(updatesDir, "GorillaFiles-$safeTag.apk")
+                                        val tmp = File(updatesDir, "GorillaFiles-$safeTag.apk.tmp")
                                         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                                             connectTimeout = 15_000
                                             readTimeout = 30_000
                                             instanceFollowRedirects = true
                                         }
                                         try {
-                                            if (conn.responseCode !in 200..299) return@runCatching null
+                                            if (conn.responseCode !in 200..299) return@withContext null
                                             val contentLen = conn.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
-                                            if (contentLen > 0L) totalBytes = contentLen
+                                            if (contentLen > 0L) {
+                                                withContext(Dispatchers.Main) {
+                                                    totalBytes = contentLen
+                                                }
+                                            }
                                             var copied = 0L
+                                            var lastProgressUpdateMs = 0L
                                             val buf = ByteArray(16_384)
                                             conn.inputStream.use { input ->
                                                 FileOutputStream(tmp).use { output ->
                                                     while (true) {
+                                                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
                                                         val n = input.read(buf)
                                                         if (n <= 0) break
                                                         output.write(buf, 0, n)
                                                         copied += n
-                                                        downloadedBytes = copied
-                                                        if (contentLen > 0L) {
-                                                            downloadProgress = (copied.toFloat() / contentLen.toFloat()).coerceIn(0f, 1f)
+                                                        val now = android.os.SystemClock.uptimeMillis()
+                                                        if (now - lastProgressUpdateMs >= 64L || (contentLen > 0L && copied >= contentLen)) {
+                                                            lastProgressUpdateMs = now
+                                                            val prog = if (contentLen > 0L) (copied.toFloat() / contentLen.toFloat()).coerceIn(0f, 1f) else 0f
+                                                            val snapshotCopied = copied
+                                                            withContext(Dispatchers.Main) {
+                                                                downloadedBytes = snapshotCopied
+                                                                if (contentLen > 0L) {
+                                                                    downloadProgress = prog
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                             if (target.exists()) target.delete()
-                                            if (tmp.renameTo(target)) target else tmp
-                                        } catch (e: Throwable) {
+                                            if (tmp.renameTo(target)) {
+                                                target
+                                            } else {
+                                                tmp.delete()
+                                                null
+                                            }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
                                             tmp.delete()
                                             throw e
+                                        } catch (_: Exception) {
+                                            tmp.delete()
+                                            null
                                         } finally {
                                             conn.disconnect()
                                         }
-                                    }.getOrNull()
+                                    }
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    isDownloading = false
+                                    throw ce
                                 }
                                 isDownloading = false
                                 if (resultFile != null && resultFile.exists()) {

@@ -127,7 +127,6 @@ class HomeViewModel @Inject constructor(
             if (count >= 0) put(cat, count)
         }
     }
-    private var hasSeenCleanerScan = false
 
     private data class StorageSnapshot(
         val breakdown: StorageBreakdown,
@@ -155,19 +154,23 @@ class HomeViewModel @Inject constructor(
             .onStart { emit(null) }
     ) { breakdown, counts, recents, userAppsCount ->
         val resolvedCounts = if (counts != null) {
-            cachedCategoryCounts = counts
-            homeCachePrefs.edit().apply {
-                for (cat in FileCategory.entries) {
-                    putInt("cat_${cat.name}", counts[cat] ?: 0)
-                }
-            }.apply()
+            if (counts != cachedCategoryCounts) {
+                cachedCategoryCounts = counts
+                homeCachePrefs.edit().apply {
+                    for (cat in FileCategory.entries) {
+                        putInt("cat_${cat.name}", counts[cat] ?: 0)
+                    }
+                }.apply()
+            }
             counts
         } else {
             cachedCategoryCounts
         }
         val resolvedAppsCount = if (userAppsCount != null) {
-            cachedUserAppsCount = userAppsCount
-            homeCachePrefs.edit().putInt("user_apps_count", userAppsCount).apply()
+            if (userAppsCount != cachedUserAppsCount) {
+                cachedUserAppsCount = userAppsCount
+                homeCachePrefs.edit().putInt("user_apps_count", userAppsCount).apply()
+            }
             userAppsCount
         } else {
             cachedUserAppsCount
@@ -213,19 +216,20 @@ class HomeViewModel @Inject constructor(
         cleanerRepository.scanState,
         appsRepository.observeApkFiles().onStart { emit(emptyList()) }
     ) { trashItems, vaultItems, vaultUnlocked, scanState, apkFiles ->
-        if (scanState.isScanning) {
-            hasSeenCleanerScan = true
-        }
         val resolvedCleanableBytes = when {
             scanState.candidates.isNotEmpty() -> {
                 val bytes = scanState.candidates.sumOf { it.file.sizeBytes }
-                cachedCleanableBytes = bytes
-                homeCachePrefs.edit().putLong("cleanable_bytes", bytes).apply()
+                if (bytes != cachedCleanableBytes) {
+                    cachedCleanableBytes = bytes
+                    homeCachePrefs.edit().putLong("cleanable_bytes", bytes).apply()
+                }
                 bytes
             }
-            hasSeenCleanerScan && !scanState.isScanning -> {
-                cachedCleanableBytes = 0L
-                homeCachePrefs.edit().putLong("cleanable_bytes", 0L).apply()
+            scanState.hasCompletedScan && !scanState.isScanning -> {
+                if (cachedCleanableBytes != 0L) {
+                    cachedCleanableBytes = 0L
+                    homeCachePrefs.edit().putLong("cleanable_bytes", 0L).apply()
+                }
                 0L
             }
             else -> cachedCleanableBytes
@@ -472,6 +476,7 @@ class HomeViewModel @Inject constructor(
                         val proc = ProcessBuilder("su", "-c", "${stopCmd}sync; echo 3 > /proc/sys/vm/drop_caches")
                             .redirectErrorStream(true)
                             .start()
+                        proc.inputStream.bufferedReader().use { it.readText() }
                         proc.waitFor()
                     }
                 } else {

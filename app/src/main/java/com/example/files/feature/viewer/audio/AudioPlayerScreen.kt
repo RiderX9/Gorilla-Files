@@ -2005,10 +2005,14 @@ private fun httpGet(urlStr: String, timeoutMs: Int = 6000): String? {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
         }
-        if (conn.responseCode == 200) {
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } else {
-            null
+        try {
+            if (conn.responseCode == 200) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
         }
     }.getOrNull()
 }
@@ -2153,13 +2157,16 @@ private fun AppleInlineLyrics(
 
                 runCatching {
                     val retriever = MediaMetadataRetriever()
-                    retriever.setDataSource(path)
-                    tagTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                    tagArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                    tagAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-                    val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                    durationSec = (durMs / 1000L).toInt()
-                    retriever.release()
+                    try {
+                        retriever.setDataSource(path)
+                        tagTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                        tagArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                        tagAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                        val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        durationSec = (durMs / 1000L).toInt()
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
                 }
 
                 runCatching {

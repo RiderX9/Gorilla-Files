@@ -56,12 +56,14 @@ class CleanerRepositoryImpl @Inject constructor(
     override suspend fun runScan() {
         withContext(dispatchers.io) {
             scanMutex.withLock {
+                val previousCompleted = _scanState.value.hasCompletedScan
                 val previousCandidates = _scanState.value.candidates
                 _scanState.value = CleanerScanState(
                     isScanning = true,
                     progressFraction = 0.02f,
                     stageLabel = "Scanning storage…",
-                    candidates = previousCandidates
+                    candidates = previousCandidates,
+                    hasCompletedScan = previousCompleted
                 )
 
                 val nowMs = System.currentTimeMillis()
@@ -129,7 +131,8 @@ class CleanerRepositoryImpl @Inject constructor(
                     isScanning = false,
                     progressFraction = 1f,
                     stageLabel = "",
-                    candidates = allCandidates
+                    candidates = allCandidates,
+                    hasCompletedScan = true
                 )
             }
         }

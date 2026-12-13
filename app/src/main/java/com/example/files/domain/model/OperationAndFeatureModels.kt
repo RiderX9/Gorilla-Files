@@ -181,7 +181,8 @@ data class CleanerScanState(
     val isScanning: Boolean = false,
     val progressFraction: Float = 0f,
     val stageLabel: String = "",
-    val candidates: List<CleanerCandidate> = emptyList()
+    val candidates: List<CleanerCandidate> = emptyList(),
+    val hasCompletedScan: Boolean = false
 )
 
 data class AudioTechInfo(

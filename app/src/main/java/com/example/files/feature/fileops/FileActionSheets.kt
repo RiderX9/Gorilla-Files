@@ -105,7 +105,8 @@ fun FileActionSheetsHost(
     onConfirmPermanentDelete: (List<FileItem>) -> Unit,
     onCompressSubmitted: (items: List<FileItem>, destDir: String, baseName: String, format: ArchiveFormat, password: String?) -> Unit,
     onExtractWithPasswordSubmitted: (archive: FileItem, destDir: String, entries: Set<String>?, password: String) -> Unit,
-    onCopyHashText: (label: String, hash: String) -> Unit
+    onCopyHashText: (label: String, hash: String) -> Unit,
+    onListSubfolders: (suspend (String) -> List<File>)? = null
 ) {
     val req = controller.activeRequest
     FilesBottomSheet(
@@ -255,7 +256,8 @@ fun FileActionSheetsHost(
                         controller.dismiss()
                         cb(chosenPath)
                     },
-                    onCancel = animatedDismiss
+                    onCancel = animatedDismiss,
+                    onListSubfolders = onListSubfolders
                 )
             }
 
@@ -554,7 +556,8 @@ private fun FolderPickerSheetContent(
     primaryButtonVerb: String,
     initialPath: String,
     onChosen: (String) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onListSubfolders: (suspend (String) -> List<File>)? = null
 ) {
     val colors = FilesTheme.colors
     val rootDir = remember { Environment.getExternalStorageDirectory().absolutePath }
@@ -568,10 +571,14 @@ private fun FolderPickerSheetContent(
     LaunchedEffect(currentDir) {
         if (!folderCache.containsKey(currentDir)) {
             folderCache[currentDir] = withContext(Dispatchers.IO) {
-                File(currentDir).listFiles()
-                    ?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != ".files_trash" }
-                    ?.sortedBy { it.name.lowercase() }
-                    ?: emptyList()
+                if (onListSubfolders != null) {
+                    onListSubfolders(currentDir)
+                } else {
+                    File(currentDir).listFiles()
+                        ?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != ".files_trash" }
+                        ?.sortedBy { it.name.lowercase() }
+                        ?: emptyList()
+                }
             }
         }
     }
@@ -605,7 +612,7 @@ private fun FolderPickerSheetContent(
                         .clickable(role = Role.Button) {
                             val parent = File(currentDir).parent ?: rootDir
                             navDirection = -1
-                            currentDir = if (parent.startsWith(rootDir)) parent else rootDir
+                            currentDir = if (parent == rootDir || parent.startsWith("$rootDir/")) parent else rootDir
                         },
                     contentAlignment = Alignment.Center
                 ) {

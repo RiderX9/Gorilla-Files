@@ -5,5 +5,6 @@
     <cache-path name="ephemeral_share" path="vault_share/" />
     <cache-path name="vault_ephemeral" path="vault_ephemeral/" />
     <cache-path name="root_share" path="root_share/" />
+    <cache-path name="updates" path="updates/" />
     <files-path name="internal_files" path="exported/" />
 </paths>

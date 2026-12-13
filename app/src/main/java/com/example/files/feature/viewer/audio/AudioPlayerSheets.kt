@@ -141,8 +141,8 @@ fun QueueSheet(
                 if (!upcomingArtCache.containsKey(track.path)) {
                     var art: ByteArray? = controller.getCachedArtwork(track.id)
                     if (art == null) {
+                        val mmr = MediaMetadataRetriever()
                         try {
-                            val mmr = MediaMetadataRetriever()
                             val f = File(track.path)
                             if (f.exists()) {
                                 mmr.setDataSource(f.absolutePath)
@@ -150,8 +150,10 @@ fun QueueSheet(
                                 mmr.setDataSource(context, Uri.parse(track.uriString))
                             }
                             art = mmr.embeddedPicture
-                            mmr.release()
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                        } finally {
+                            runCatching { mmr.release() }
+                        }
                     }
                     val decoded = art?.let { bytes ->
                         runCatching {
@@ -193,8 +195,8 @@ fun QueueSheet(
                     }
                     val currentDur = duration
                     if (currentDur == null || currentDur <= 0L) {
+                        val mmr = MediaMetadataRetriever()
                         try {
-                            val mmr = MediaMetadataRetriever()
                             val f = File(track.path)
                             if (f.exists()) {
                                 mmr.setDataSource(f.absolutePath)
@@ -203,8 +205,10 @@ fun QueueSheet(
                             }
                             val durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                             duration = durStr?.toLongOrNull()
-                            mmr.release()
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                        } finally {
+                            runCatching { mmr.release() }
+                        }
                     }
                     val resolved = duration ?: (if (track.sizeBytes > 0) (track.sizeBytes * 8000L / 192000L).coerceAtLeast(30_000L) else 180_000L)
                     pendingDur[track.path] = resolved

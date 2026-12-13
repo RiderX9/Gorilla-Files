@@ -464,14 +464,18 @@ fun SettingsScreen(
                                             readTimeout = 5000
                                             setRequestProperty("Accept", "application/vnd.github+json")
                                         }
-                                        if (conn.responseCode == 200) {
-                                            val json = conn.inputStream.bufferedReader().use { it.readText() }
-                                            JSONObject(json).optString("tag_name").takeIf { it.isNotBlank() }
-                                        } else null
+                                        try {
+                                            if (conn.responseCode == 200) {
+                                                val json = conn.inputStream.bufferedReader().use { it.readText() }
+                                                JSONObject(json).optString("tag_name").takeIf { it.isNotBlank() }
+                                            } else null
+                                        } finally {
+                                            conn.disconnect()
+                                        }
                                     }.getOrNull()
                                 }
                                 isCheckingUpdate = false
-                                if (latestTag != null && latestTag.trimStart('v', 'V') != BuildConfig.VERSION_NAME) {
+                                if (latestTag != null && com.example.files.feature.home.isRemoteVersionNewer(latestTag, BuildConfig.VERSION_NAME)) {
                                     onShowToast("Update available: $latestTag")
                                 } else {
                                     onShowToast("You are on the latest version")

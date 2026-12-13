@@ -470,10 +470,57 @@ class StorageRepositoryImpl @Inject constructor(
                 AppResult.Success(createdItem)
             } else {
                 val parentDir = File(parentPath)
+                val target = File(parentDir, validName)
+                val isRestricted = StoragePathsAndSafHelper.isRestrictedAndroidSubtree(parentDir.absolutePath)
+                val rootRepo = rootRepositoryProvider.get()
+                val hasRoot = rootRepo.isRootAvailable.value || Shell.getCachedShell()?.isRoot == true
+
+                if (isRestricted && hasRoot) {
+                    return@withContext when (val rootRes = rootRepo.createRootDirectory(parentDir.absolutePath, validName)) {
+                        is AppResult.Success -> {
+                            notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
+                            AppResult.Success(
+                                FileItem(
+                                    id = target.absolutePath,
+                                    path = target.absolutePath,
+                                    name = validName,
+                                    isDirectory = true,
+                                    sizeBytes = 0L,
+                                    lastModifiedMs = System.currentTimeMillis(),
+                                    mimeType = FileCategoryClassifier.mimeTypeForName(validName, isDirectory = true),
+                                    category = FileCategoryClassifier.classify(validName, "", isDirectory = true),
+                                    isHidden = validName.startsWith(".")
+                                )
+                            )
+                        }
+                        is AppResult.Error -> rootRes
+                    }
+                }
+
                 if (!parentDir.exists() || !parentDir.isDirectory) {
+                    if (hasRoot) {
+                        return@withContext when (val rootRes = rootRepo.createRootDirectory(parentDir.absolutePath, validName)) {
+                            is AppResult.Success -> {
+                                notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
+                                AppResult.Success(
+                                    FileItem(
+                                        id = target.absolutePath,
+                                        path = target.absolutePath,
+                                        name = validName,
+                                        isDirectory = true,
+                                        sizeBytes = 0L,
+                                        lastModifiedMs = System.currentTimeMillis(),
+                                        mimeType = FileCategoryClassifier.mimeTypeForName(validName, isDirectory = true),
+                                        category = FileCategoryClassifier.classify(validName, "", isDirectory = true),
+                                        isHidden = validName.startsWith(".")
+                                    )
+                                )
+                            }
+                            is AppResult.Error -> rootRes
+                        }
+                    }
                     return@withContext AppResult.Error("Destination folder does not exist")
                 }
-                val target = File(parentDir, validName)
                 if (target.exists() || hasSiblingCollisionCaseInsensitive(parentDir, validName, null)) {
                     return@withContext AppResult.Error("That name is already used")
                 }
@@ -484,6 +531,27 @@ class StorageRepositoryImpl @Inject constructor(
                 }.getOrElse { target.mkdir() }
 
                 if (!created || !target.exists()) {
+                    if (hasRoot) {
+                        return@withContext when (val rootRes = rootRepo.createRootDirectory(parentDir.absolutePath, validName)) {
+                            is AppResult.Success -> {
+                                notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
+                                AppResult.Success(
+                                    FileItem(
+                                        id = target.absolutePath,
+                                        path = target.absolutePath,
+                                        name = validName,
+                                        isDirectory = true,
+                                        sizeBytes = 0L,
+                                        lastModifiedMs = System.currentTimeMillis(),
+                                        mimeType = FileCategoryClassifier.mimeTypeForName(validName, isDirectory = true),
+                                        category = FileCategoryClassifier.classify(validName, "", isDirectory = true),
+                                        isHidden = validName.startsWith(".")
+                                    )
+                                )
+                            }
+                            is AppResult.Error -> rootRes
+                        }
+                    }
                     return@withContext AppResult.Error("Permission denied creating folder")
                 }
 
@@ -491,7 +559,9 @@ class StorageRepositoryImpl @Inject constructor(
                 notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
                 AppResult.Success(StoragePathsAndSafHelper.fileToFileItem(target))
             }
-        } catch (t: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Exception) {
             AppResult.Error(t.message ?: "Could not create folder", t)
         }
     }
@@ -530,10 +600,58 @@ class StorageRepositoryImpl @Inject constructor(
                 AppResult.Success(createdItem)
             } else {
                 val parentDir = File(parentPath)
+                val target = File(parentDir, validName)
+                val isRestricted = StoragePathsAndSafHelper.isRestrictedAndroidSubtree(parentDir.absolutePath)
+                val rootRepo = rootRepositoryProvider.get()
+                val hasRoot = rootRepo.isRootAvailable.value || Shell.getCachedShell()?.isRoot == true
+                val mime = FileCategoryClassifier.mimeTypeForName(validName, isDirectory = false)
+
+                if (isRestricted && hasRoot) {
+                    return@withContext when (val rootRes = rootRepo.createRootFile(parentDir.absolutePath, validName)) {
+                        is AppResult.Success -> {
+                            notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
+                            AppResult.Success(
+                                FileItem(
+                                    id = target.absolutePath,
+                                    path = target.absolutePath,
+                                    name = validName,
+                                    isDirectory = false,
+                                    sizeBytes = 0L,
+                                    lastModifiedMs = System.currentTimeMillis(),
+                                    mimeType = mime,
+                                    category = FileCategoryClassifier.classify(validName, mime, isDirectory = false),
+                                    isHidden = validName.startsWith(".")
+                                )
+                            )
+                        }
+                        is AppResult.Error -> rootRes
+                    }
+                }
+
                 if (!parentDir.exists() || !parentDir.isDirectory) {
+                    if (hasRoot) {
+                        return@withContext when (val rootRes = rootRepo.createRootFile(parentDir.absolutePath, validName)) {
+                            is AppResult.Success -> {
+                                notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
+                                AppResult.Success(
+                                    FileItem(
+                                        id = target.absolutePath,
+                                        path = target.absolutePath,
+                                        name = validName,
+                                        isDirectory = false,
+                                        sizeBytes = 0L,
+                                        lastModifiedMs = System.currentTimeMillis(),
+                                        mimeType = mime,
+                                        category = FileCategoryClassifier.classify(validName, mime, isDirectory = false),
+                                        isHidden = validName.startsWith(".")
+                                    )
+                                )
+                            }
+                            is AppResult.Error -> rootRes
+                        }
+                    }
                     return@withContext AppResult.Error("Destination folder does not exist")
                 }
-                val target = File(parentDir, validName)
                 if (target.exists() || hasSiblingCollisionCaseInsensitive(parentDir, validName, null)) {
                     return@withContext AppResult.Error("That name is already used")
                 }
@@ -544,6 +662,27 @@ class StorageRepositoryImpl @Inject constructor(
                 }.getOrElse { target.createNewFile() }
 
                 if (!created || !target.exists()) {
+                    if (hasRoot) {
+                        return@withContext when (val rootRes = rootRepo.createRootFile(parentDir.absolutePath, validName)) {
+                            is AppResult.Success -> {
+                                notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
+                                AppResult.Success(
+                                    FileItem(
+                                        id = target.absolutePath,
+                                        path = target.absolutePath,
+                                        name = validName,
+                                        isDirectory = false,
+                                        sizeBytes = 0L,
+                                        lastModifiedMs = System.currentTimeMillis(),
+                                        mimeType = mime,
+                                        category = FileCategoryClassifier.classify(validName, mime, isDirectory = false),
+                                        isHidden = validName.startsWith(".")
+                                    )
+                                )
+                            }
+                            is AppResult.Error -> rootRes
+                        }
+                    }
                     return@withContext AppResult.Error("Permission denied creating file")
                 }
 
@@ -551,7 +690,9 @@ class StorageRepositoryImpl @Inject constructor(
                 notifyPathsChanged(parentDir.absolutePath, target.absolutePath)
                 AppResult.Success(StoragePathsAndSafHelper.fileToFileItem(target))
             }
-        } catch (t: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Exception) {
             AppResult.Error(t.message ?: "Could not create file", t)
         }
     }
@@ -594,18 +735,44 @@ class StorageRepositoryImpl @Inject constructor(
                 AppResult.Success(updatedItem)
             } else {
                 val source = File(item.path)
-                if (!source.exists()) {
-                    return@withContext AppResult.Error("Item no longer exists")
-                }
                 val parent = source.parentFile
                     ?: return@withContext AppResult.Error("Cannot rename storage root")
+                val target = File(parent, validName)
+                val isRestricted = StoragePathsAndSafHelper.isRestrictedAndroidSubtree(item.path) ||
+                    StoragePathsAndSafHelper.isRestrictedAndroidSubtree(parent.absolutePath)
+                val rootRepo = rootRepositoryProvider.get()
+                val hasRoot = rootRepo.isRootAvailable.value || Shell.getCachedShell()?.isRoot == true
+
+                if (isRestricted && hasRoot) {
+                    return@withContext when (val rootRes = rootRepo.renameRootPath(item.path, validName)) {
+                        is AppResult.Success -> {
+                            recentHistoryDao.remapPath(source.absolutePath, target.absolutePath, validName)
+                            notifyPathsChanged(parent.absolutePath, source.absolutePath, target.absolutePath)
+                            AppResult.Success(item.copy(id = target.absolutePath, path = target.absolutePath, name = validName))
+                        }
+                        is AppResult.Error -> rootRes
+                    }
+                }
+
+                if (!source.exists()) {
+                    if (hasRoot) {
+                        return@withContext when (val rootRes = rootRepo.renameRootPath(item.path, validName)) {
+                            is AppResult.Success -> {
+                                recentHistoryDao.remapPath(source.absolutePath, target.absolutePath, validName)
+                                notifyPathsChanged(parent.absolutePath, source.absolutePath, target.absolutePath)
+                                AppResult.Success(item.copy(id = target.absolutePath, path = target.absolutePath, name = validName))
+                            }
+                            is AppResult.Error -> rootRes
+                        }
+                    }
+                    return@withContext AppResult.Error("Item no longer exists")
+                }
 
                 val isCaseOnlyChange = validName.equals(item.name, ignoreCase = true)
                 if (!isCaseOnlyChange && hasSiblingCollisionCaseInsensitive(parent, validName, source.name)) {
                     return@withContext AppResult.Error("That name is already used")
                 }
 
-                val target = File(parent, validName)
                 if (!isCaseOnlyChange && target.exists()) {
                     return@withContext AppResult.Error("That name is already used")
                 }
@@ -613,12 +780,30 @@ class StorageRepositoryImpl @Inject constructor(
                 val movedOk = if (isCaseOnlyChange) {
                     val temp = File(parent, ".rename_${System.nanoTime()}_$validName")
                     val step1 = moveFileCompat(source, temp)
-                    if (step1) moveFileCompat(temp, target) else false
+                    if (step1) {
+                        val step2 = moveFileCompat(temp, target)
+                        if (!step2 && temp.exists()) {
+                            moveFileCompat(temp, source)
+                        }
+                        step2
+                    } else {
+                        false
+                    }
                 } else {
                     moveFileCompat(source, target)
                 }
 
                 if (!movedOk || !target.exists()) {
+                    if (hasRoot) {
+                        return@withContext when (val rootRes = rootRepo.renameRootPath(item.path, validName)) {
+                            is AppResult.Success -> {
+                                recentHistoryDao.remapPath(source.absolutePath, target.absolutePath, validName)
+                                notifyPathsChanged(parent.absolutePath, source.absolutePath, target.absolutePath)
+                                AppResult.Success(item.copy(id = target.absolutePath, path = target.absolutePath, name = validName))
+                            }
+                            is AppResult.Error -> rootRes
+                        }
+                    }
                     return@withContext AppResult.Error("Could not rename item")
                 }
 
@@ -627,13 +812,23 @@ class StorageRepositoryImpl @Inject constructor(
                 notifyPathsChanged(parent.absolutePath, source.absolutePath, target.absolutePath)
                 AppResult.Success(StoragePathsAndSafHelper.fileToFileItem(target))
             }
-        } catch (t: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Exception) {
             AppResult.Error(t.message ?: "Could not rename item", t)
         }
     }
 
-    override suspend fun getFileDetails(item: FileItem): AppResult<FileDetails> =
-        FileDetailsInspector.inspectDetails(context, item, dispatchers)
+    override suspend fun getFileDetails(item: FileItem): AppResult<FileDetails> {
+        val isRestricted = StoragePathsAndSafHelper.isRestrictedAndroidSubtree(item.path)
+        val rootRepo = rootRepositoryProvider.get()
+        val hasRoot = rootRepo.isRootAvailable.value || Shell.getCachedShell()?.isRoot == true
+        if (isRestricted && hasRoot) {
+            val rootRes = rootRepo.getRootStatDetails(item.path)
+            if (rootRes is AppResult.Success) return rootRes
+        }
+        return FileDetailsInspector.inspectDetails(context, item, dispatchers)
+    }
 
     override fun computeHashesWithProgress(
         item: FileItem,
